@@ -984,6 +984,60 @@ function getExpertTextColor(bgColor, forEmail = true) {
     return brightness > 160 ? '#1D2533' : '#ffffff';
 }
 
+// ===== Эксперт: маска фото и подложка =====
+// Профиль аудитории («Эксперт» → «Маска фото», «Скругление подложки») задаёт вид
+// блока при отрисовке; настройка самого блока важнее профиля.
+const EXPERT_PHOTO_MASKS = ['diamond', 'circle'];
+const EXPERT_DEFAULT_CARD_RADIUS = 48;
+const EXPERT_MAX_CARD_RADIUS = 48;
+// Круг вписан так же, как скруглённый «ромб»: радиус чуть больше половины фото.
+const EXPERT_CIRCLE_RADIUS_RATIO = 0.52;
+
+/**
+ * Маска фото и скругление подложки блока «Эксперт».
+ *
+ * @param {object} s - настройки блока
+ * @returns {{photoMask: 'diamond'|'circle', cardRadius: number}}
+ */
+function getExpertAppearance(s) {
+    const defaults = (typeof ProfileLoader !== 'undefined' && ProfileLoader.loaded)
+        ? ProfileLoader.getBlockDefaults('expert')
+        : null;
+    const isSet = value => value !== undefined && value !== null && value !== '';
+    const pick = key => (s && isSet(s[key])) ? s[key] : (defaults && defaults[key]);
+
+    const mask = pick('photoMask');
+    const rawRadius = pick('cardRadius');
+    const radius = Number(rawRadius);
+    return {
+        photoMask: EXPERT_PHOTO_MASKS.includes(mask) ? mask : 'diamond',
+        cardRadius: isSet(rawRadius) && Number.isFinite(radius)
+            ? Math.min(Math.max(radius, 0), EXPERT_MAX_CARD_RADIUS)
+            : EXPERT_DEFAULT_CARD_RADIUS,
+    };
+}
+
+/**
+ * Обрезает холст по маске фото. Начало координат — центр фото; после вызова
+ * система координат не повёрнута.
+ */
+function clipExpertPhoto(ctx, mask, photoSize, roundRectPath) {
+    if (mask === 'circle') {
+        ctx.beginPath();
+        ctx.arc(0, 0, photoSize * EXPERT_CIRCLE_RADIUS_RATIO, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        return;
+    }
+    const half = photoSize / 2;
+    ctx.rotate(45 * Math.PI / 180);
+    // 45% от размера, как в CSS
+    roundRectPath(ctx, -half, -half, photoSize, photoSize, photoSize * 0.45);
+    ctx.closePath();
+    ctx.clip();
+    ctx.rotate(-45 * Math.PI / 180);
+}
+
 function renderExpertToDataUrl(block, callback, forEmail = true) {
     console.log('[EXPERT RENDER] Horizontal layout started', {
         blockId: block.id,
@@ -995,6 +1049,7 @@ function renderExpertToDataUrl(block, callback, forEmail = true) {
 
     const s = block.settings;
     const { LOGICAL_WIDTH, SCALE_FACTOR } = CANVAS_CONFIG;
+    const appearance = getExpertAppearance(s);
 
     const isLite = (s.variant || 'full') === 'lite';
 
@@ -1040,7 +1095,7 @@ function renderExpertToDataUrl(block, callback, forEmail = true) {
     }
 
     ctx.save();
-    roundRectPath(ctx, 0, 0, logicalWidth, logicalHeight, 48);
+    roundRectPath(ctx, 0, 0, logicalWidth, logicalHeight, appearance.cardRadius);
     ctx.clip();
 
     const bg = s.bgColor;
@@ -1072,26 +1127,14 @@ function renderExpertToDataUrl(block, callback, forEmail = true) {
         // ===== РИСУЕМ ФОТО В ВИДЕ РОМБА =====
         ctx.save();
         ctx.translate(centerX, centerY);
-        ctx.rotate(45 * Math.PI / 180);
 
-        // маска-квадрат 130×130
-        ctx.beginPath();
-        roundRectPath(
-            ctx,
-            -photoHalf,
-            -photoHalf,
-            photoSize,
-            photoSize,
-            photoSize * 0.45 // 45% от размера, как в CSS
-        );
-        ctx.closePath();
-        ctx.clip();
+        // маска фото: ромб (скруглённый квадрат 130×130) или круг
+        clipExpertPhoto(ctx, appearance.photoMask, photoSize, roundRectPath);
 
         const scale = (s.scale || 115) / 100;
         const offsetX = (s.positionX || 0) / 100 * photoSize * 2;
         const offsetY = (s.positionY || 0) / 100 * photoSize * 2;
 
-        ctx.rotate(-45 * Math.PI / 180);
         ctx.translate(offsetX, offsetY);
         ctx.scale(scale, scale);
 
@@ -1776,6 +1819,7 @@ function renderExpertVerticalToDataUrl(block, columnWidth, callback, forEmail = 
 
     const s = block.settings;
     const SCALE_FACTOR = 2;
+    const appearance = getExpertAppearance(s);
 
     const logicalWidth = columnWidth || 300;
     const realWidth = logicalWidth * SCALE_FACTOR;
@@ -1817,7 +1861,7 @@ function renderExpertVerticalToDataUrl(block, columnWidth, callback, forEmail = 
     }
 
     ctx.save();
-    roundRectPath(ctx, 0, 0, logicalWidth, logicalHeight, 48);
+    roundRectPath(ctx, 0, 0, logicalWidth, logicalHeight, appearance.cardRadius);
     ctx.clip();
 
     const bg = s.bgColor;
@@ -1836,21 +1880,16 @@ function renderExpertVerticalToDataUrl(block, columnWidth, callback, forEmail = 
     photoImg.src = s.photo || 'images/expert-placeholder.png';
 
     photoImg.onload = () => {
-        // Рисуем фото в виде ромба
+        // Рисуем фото в маске: ромб или круг
         ctx.save();
         ctx.translate(centerX, centerY);
-        ctx.rotate(45 * Math.PI / 180);
 
-        ctx.beginPath();
-        roundRectPath(ctx, -photoHalf, -photoHalf, photoSize, photoSize, photoSize * 0.45);
-        ctx.closePath();
-        ctx.clip();
+        clipExpertPhoto(ctx, appearance.photoMask, photoSize, roundRectPath);
 
         const scale = (s.scale || 115) / 100;
         const offsetX = (s.positionX || 0) / 100 * photoSize * 2;
         const offsetY = (s.positionY || 0) / 100 * photoSize * 2;
 
-        ctx.rotate(-45 * Math.PI / 180);
         ctx.translate(offsetX, offsetY);
         ctx.scale(scale, scale);
 

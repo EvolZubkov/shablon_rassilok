@@ -1414,19 +1414,8 @@ def _initialize_cache_locked():
         print("✓ Config.json скопирован")
 
     # 1a. Копируем профили аудиторий
-    network_profiles = os.path.join(NETWORK_RESOURCES_PATH, 'profiles')
-    cache_profiles   = os.path.join(CACHE_DIR, 'profiles')
-    # Пропускаем если network и cache указывают на одну папку (dev-режим на Windows)
-    if os.path.exists(network_profiles) and os.path.normcase(os.path.abspath(network_profiles)) != os.path.normcase(os.path.abspath(cache_profiles)):
-        print("\n📥 Загрузка profiles/...")
-        os.makedirs(cache_profiles, exist_ok=True)
-        for fname in os.listdir(network_profiles):
-            if fname.endswith('.json'):
-                shutil.copy2(
-                    os.path.join(network_profiles, fname),
-                    os.path.join(cache_profiles, fname),
-                )
-        print("✓ Профили скопированы")
+    print("\n📥 Загрузка profiles/...")
+    print(f"✓ Профили: обновлено {_sync_profiles()}")
 
     # 1b. Синхронизируем shared-шаблоны (только изменившиеся файлы)
     network_shared = os.path.join(NETWORK_RESOURCES_PATH, 'templates', 'shared')
@@ -1534,6 +1523,10 @@ def check_for_updates():
         print(f"📥 Обновление ресурсов: {cache_version} → {network_version}")
         return initialize_cache()
 
+    # Профиль мог измениться без смены версии кеша (см. _sync_profiles).
+    updated = _sync_profiles()
+    if updated:
+        print(f"📥 Профили аудиторий обновлены: {updated}")
     print(f"✓ Ресурсы актуальны (версия {cache_version})")
     return True
 
@@ -1731,6 +1724,28 @@ def _copy_if_changed(src: str, dst: str) -> bool:
         return False
 
 
+def _sync_profiles() -> int:
+    """Копирует профили аудиторий (``profiles/*.json``) из сети в кеш.
+
+    Профиль задаёт размеры шрифта баннера, скругления и т. п. Он должен
+    обновляться при ЛЮБОМ обновлении кеша и при запуске: иначе приложение,
+    у которого версия кеша уже совпала с сетевой, остаётся со старым профилем.
+
+    :returns: сколько файлов обновлено.
+    """
+    network = os.path.join(NETWORK_RESOURCES_PATH, 'profiles')
+    cache = os.path.join(CACHE_DIR, 'profiles')
+    if not os.path.isdir(network):
+        return 0
+    # Dev-режим: сеть и кеш могут быть одной папкой.
+    if os.path.normcase(os.path.abspath(network)) == os.path.normcase(os.path.abspath(cache)):
+        return 0
+    return sum(
+        _copy_if_changed(os.path.join(network, name), os.path.join(cache, name))
+        for name in os.listdir(network) if name.endswith('.json')
+    )
+
+
 def _sync_dir_quiet(src: str, dst: str) -> int:
     """Incrementally sync *src* directory into *dst* using :func:`_copy_if_changed`.
 
@@ -1846,6 +1861,8 @@ def _sync_cache_quiet() -> bool:
             if _copy_if_changed(net_cat, cache_cat):
                 _invalidate_categories_cache()
                 total += 1
+
+        total += _sync_profiles()
 
         # config.json is updated last: the UI always sees a config that is
         # consistent with the already-cached assets.
@@ -3567,13 +3584,14 @@ def save_categories(categories: list) -> None:
 
     :param categories: Sorted list of category name strings to save.
     """
+    payload = {'categories': categories}
     categories_file = get_categories_file()
     directory = os.path.dirname(categories_file)
     os.makedirs(directory, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'categories': categories}, f, ensure_ascii=False, indent=2)
+            json.dump(payload, f, ensure_ascii=False, indent=2)
         os.replace(tmp_path, categories_file)
     except Exception:
         try:
@@ -3592,7 +3610,7 @@ def save_categories(categories: list) -> None:
             fd2, tmp2 = tempfile.mkstemp(dir=net_dir, suffix='.tmp')
             try:
                 with os.fdopen(fd2, 'w', encoding='utf-8') as f2:
-                    json.dump({'categories': categories}, f2, ensure_ascii=False, indent=2)
+                    json.dump(payload, f2, ensure_ascii=False, indent=2)
                 os.replace(tmp2, net_cat)
             except Exception:
                 try:

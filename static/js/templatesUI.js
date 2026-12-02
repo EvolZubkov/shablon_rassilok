@@ -697,22 +697,13 @@ const TemplatesUI = {
 
         // Append to body and use fixed positioning so the dropdown is not
         // clipped by any ancestor with overflow:hidden / overflow-y:auto.
-        document.body.appendChild(dropdown);
-        const rect = anchor.getBoundingClientRect();
-        dropdown.style.position = 'fixed';
-        dropdown.style.top  = (rect.bottom + 2) + 'px';
-        dropdown.style.right = (window.innerWidth - rect.right) + 'px';
-        dropdown.style.left = 'auto';
-
+        // Внизу окна меню открывается вверх и не выходит за экран; закрывается
+        // по клику снаружи, прокрутке и смене размера окна.
         this._openMenuDropdown = dropdown;
-
-        const closeHandler = (e) => {
-            if (!anchor.contains(e.target) && !dropdown.contains(e.target)) {
-                this._closeOpenMenu();
-                document.removeEventListener('click', closeHandler, true);
-            }
-        };
-        setTimeout(() => document.addEventListener('click', closeHandler, true), 0);
+        this._closeMenu = PopupPlacement.openMenu(anchor, dropdown, () => {
+            this._openMenuDropdown = null;
+            this._closeMenu = null;
+        });
     },
 
     /**
@@ -1137,10 +1128,7 @@ const TemplatesUI = {
     },
 
     _closeOpenMenu() {
-        if (this._openMenuDropdown) {
-            this._openMenuDropdown.remove();
-            this._openMenuDropdown = null;
-        }
+        if (this._closeMenu) this._closeMenu();
     },
 
 

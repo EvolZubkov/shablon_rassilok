@@ -94,6 +94,10 @@ const ProfilesAdmin = (() => {
                     { value: 'full', label: 'Полный (фото + текст)' },
                     { value: 'lite', label: 'Лайт (только фото)' },
                 ]},
+                { key: 'photoMask',   label: 'Маска фото',          type: 'select', options: [
+                    { value: 'diamond', label: 'Ромб' }, { value: 'circle', label: 'Круг' },
+                ]},
+                { key: 'cardRadius',  label: 'Скругление подложки', type: 'range', min: 0, max: 48, unit: 'px' },
             ],
             hideable: ['bgColor', 'variant'],
             caps: ['background', 'border', 'clickable'],

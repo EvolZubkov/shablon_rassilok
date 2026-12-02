@@ -4205,3 +4205,63 @@ dialog.app-dialog::backdrop {
   justify-content: center;
   white-space: nowrap;
 }
+
+/* Шапка стартового экрана: узкие окна */
+/* Ширина до 1100px: верхняя строка — режим, поиск, тема; табы — отдельной
+   строкой на всю ширину (прокручиваются). Раньше табы забирали всё место, а
+   поиск сжимался до десятков пикселей. Встроенный Chromium 83 не знает
+   flex-gap и inset, поэтому раскладка на grid с grid-gap. */
+@media (max-width: 1100px) {
+  .start-header {
+    display: grid;
+    grid-template-columns: auto minmax(160px, 1fr) auto;
+    grid-template-areas:
+      "mode search theme"
+      "tabs tabs tabs";
+    align-items: center;
+    grid-column-gap: 16px;
+    grid-row-gap: 8px;
+    padding: 8px 16px;
+  }
+
+  /* Переключатель режима и табы становятся прямыми ячейками сетки. */
+  .start-header-left {
+    display: contents;
+  }
+
+  .start-mode-switch-slot {
+    grid-area: mode;
+  }
+
+  .start-header-center {
+    grid-area: search;
+    justify-content: stretch;
+  }
+
+  .start-header-right {
+    grid-area: theme;
+  }
+
+  .start-header-search {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .category-tabs {
+    grid-area: tabs;
+    margin-left: 0;
+    padding: 0;
+    width: 100%;
+  }
+}
+
+/* Совсем узкое окно: поиск на всю ширину второй строкой, табы — третьей. */
+@media (max-width: 560px) {
+  .start-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "mode theme"
+      "search search"
+      "tabs tabs";
+  }
+}

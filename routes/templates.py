@@ -16,7 +16,7 @@ Routes:
     - PUT    /api/templates/move           — move a shared template to another category
     - GET    /api/templates/categories     — get category list
     - POST   /api/templates/categories     — add a new category
-    - DELETE /api/templates/categories     — remove a category
+    - DELETE /api/templates/categories     — remove an empty category
 """
 
 import hashlib
@@ -281,7 +281,7 @@ def templates_delete():
             return jsonify({'success': False, 'error': 'Недостаточно прав'}), 403
 
         base_dir = _m._template_base_dir(template_type, _get_user_key())
-        filepath, _ = _m._find_template_by_id(base_dir, template_id, template_type)
+        filepath, template = _m._find_template_by_id(base_dir, template_id, template_type)
         if filepath is None:
             return jsonify({'success': False, 'error': 'Шаблон не найден'}), 404
 
@@ -291,6 +291,7 @@ def templates_delete():
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
             _m._bump_network_version()
+            _prune_empty_category((template or {}).get('category', ''))
         current_app.logger.info('Шаблон удалён: %s', os.path.basename(filepath))
         return jsonify({'success': True})
 
@@ -363,12 +364,14 @@ def templates_move():
         if filepath is None:
             return jsonify({'success': False, 'error': 'Шаблон не найден'}), 404
 
+        previous_category = template.get('category', '')
         template['category'] = category
         _m._write_template_atomic(filepath, template)
         _m._mirror_template_to_network(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         _m._bump_network_version()
+        _prune_empty_category(previous_category)
         current_app.logger.info('Шаблон перемещён: %s -> %s',
                                 os.path.basename(filepath), category or 'без категории')
         return jsonify({'success': True})
@@ -419,6 +422,44 @@ def templates_add_category():
         return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
 
 
+def _shared_templates():
+    """Общие шаблоны из локального кеша: ``(путь, данные)``. Битые файлы пропускаются."""
+    shared_dir = os.path.join(_m.get_templates_dir(), 'shared')
+    try:
+        names = sorted(os.listdir(shared_dir))
+    except OSError:
+        return
+    for name in names:
+        if not name.endswith('.json'):
+            continue
+        path = os.path.join(shared_dir, name)
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            current_app.logger.warning('Шаблон %s не прочитан: %s', name, e)
+            continue
+        if isinstance(data, dict):
+            yield path, data
+
+
+def _templates_in_category(category: str) -> list:
+    return [(path, data) for path, data in _shared_templates()
+            if data.get('category') == category]
+
+
+def _prune_empty_category(category: str) -> None:
+    """Убирает категорию из справочника, если в ней не осталось общих шаблонов."""
+    if not category:
+        return
+    categories = _m.load_categories()
+    if category not in categories or _templates_in_category(category):
+        return
+    _m.save_categories([c for c in categories if c != category])
+    _m._bump_network_version()
+    current_app.logger.info('Категория без шаблонов удалена: %s', category)
+
+
 @bp.route('/api/templates/categories', methods=['DELETE'])
 def templates_delete_category():
     """Удалить категорию"""
@@ -429,6 +470,12 @@ def templates_delete_category():
             return jsonify({'success': False, 'error': 'Название категории не указано'}), 400
 
         categories = _m.load_categories()
+
+        in_use = len(_templates_in_category(name)) if name in categories else 0
+        if in_use:
+            return jsonify({'success': False, 'error': (
+                f'В категории есть шаблоны ({in_use}). '
+                'Сначала перенесите или удалите их.')}), 409
 
         if name in categories:
             categories.remove(name)

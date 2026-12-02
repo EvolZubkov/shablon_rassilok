@@ -25,6 +25,13 @@ function getDefaultSettings(type) {
             delete base.titleFontSize;
             delete base.extraFontSize;
         }
+        if (type === 'expert') {
+            // Маску фото и скругление подложки отрисовщик берёт из профиля
+            // (getExpertAppearance), чтобы смена профиля действовала и на
+            // уже сохранённые блоки.
+            delete base.photoMask;
+            delete base.cardRadius;
+        }
     }
 
     return base;
