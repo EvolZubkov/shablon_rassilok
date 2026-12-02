@@ -89,3 +89,15 @@ def test_moving_to_no_category_keeps_the_target_and_prunes_the_source(admin):
     client.put('/api/templates/move', json={'id': 'c', 'type': 'shared', 'category': ''})
 
     assert categories() == ['HR']
+
+
+def test_list_hides_a_stored_category_that_has_no_templates(admin, tmp_path):
+    client, _ = admin
+    stored = tmp_path / 'categories.json'
+    stored.write_text(json.dumps({'categories': ['HR', 'Новости', 'Тестовая']},
+                                 ensure_ascii=False), encoding='utf-8')
+    email_app._invalidate_categories_cache()
+
+    response = client.get('/api/templates/categories')
+
+    assert response.get_json()['categories'] == ['HR', 'Новости']

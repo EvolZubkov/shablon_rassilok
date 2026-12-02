@@ -383,9 +383,10 @@ def templates_move():
 
 @bp.route('/api/templates/categories', methods=['GET'])
 def templates_get_categories():
-    """Получить список категорий"""
+    """Получить список категорий, в которых есть общие шаблоны."""
     try:
-        categories = _m.load_categories()
+        used = {data.get('category') for _, data in _shared_templates()}
+        categories = [c for c in _m.load_categories() if c in used]
         if _m.get_app_mode() == 'user':
             allowed = _m.get_visible_categories()
             if allowed:
