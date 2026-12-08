@@ -371,6 +371,7 @@ class TestExchangeSendMeeting:
              patch('exchange_sender.EWSDateTime'), \
              patch('exchange_sender.EWSTimeZone') as MockTZ, \
              patch('exchange_sender.FileAttachment') as MockFileAtt, \
+             patch('exchange_sender.send_with_fixed_rtf'), \
              patch('exchange_sender._convert_data_images_to_cid',
                    return_value=('<p>html</p>', [])):
             MockTZ.from_pytz.return_value = MagicMock()
@@ -395,6 +396,7 @@ class TestExchangeSendMeeting:
              patch('exchange_sender.HTMLBody'), \
              patch('exchange_sender.EWSDateTime'), \
              patch('exchange_sender.EWSTimeZone') as MockTZ, \
+             patch('exchange_sender.send_with_fixed_rtf') as fix_rtf, \
              patch('exchange_sender._convert_data_images_to_cid',
                    return_value=('<p>html</p>', [])):
             MockTZ.from_pytz.return_value = MagicMock()
@@ -406,7 +408,9 @@ class TestExchangeSendMeeting:
                 start_dt=start, end_dt=end,
                 attachments=None
             )
-            item.save.assert_called_once()
+            # Сохранение без рассылки, приглашения уходят вместе с исправленным RTF.
+            item.save.assert_called_once_with(send_meeting_invitations='SendToNone')
+            fix_rtf.assert_called_once()
 
     def test_equal_start_end_raises(self):
         account = MagicMock()

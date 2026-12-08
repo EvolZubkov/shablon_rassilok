@@ -163,6 +163,7 @@ hiddenimports = [
     'requests', 'urllib3', 'certifi', 'lxml', 'lxml.etree',
     # App modules
     'credentials_manager', 'exchange_sender', 'exchange_scheduled', 'scheduled_store', '_version', 'build_features',
+    'meeting_rtf_body', 'meeting_rtf', 'meeting_rtf_layout', 'compressed_rtf',
     *([BUILD_FLAGS_MODULE] if not BULK_MAIL else []),
     # Excel / ODS parsing
     'openpyxl', 'openpyxl.styles', 'openpyxl.utils',

@@ -23,6 +23,11 @@ try:
 except ImportError:
     EXCHANGELIB_AVAILABLE = False
 
+try:
+    from meeting_rtf_body import send_with_fixed_rtf
+except ImportError:  # импорт как src.exchange_sender без src в sys.path
+    from src.meeting_rtf_body import send_with_fixed_rtf
+
 _logger = logging.getLogger(__name__)
 
 # PidTagDeferredSendTime — тег, который Exchange transport использует для
@@ -680,6 +685,48 @@ def exchange_save_draft(account: 'Account', subject: str, html_body: str,
 
 # ─── Отправка встречи ────────────────────────────────────────────────────────
 
+def _meeting_file_attachments(user_attachments: list) -> list:
+    """FileAttachment из вложений пользователя; битые пропускаются."""
+    result = []
+    for file_data in user_attachments:
+        try:
+            result.append(FileAttachment(
+                name=file_data['name'],
+                content_type=file_data.get('mime_type', 'application/octet-stream'),
+                content=base64.b64decode(file_data['content']),
+            ))
+        except Exception as e:
+            _logger.warning('attachment skipped %s: %s', file_data.get('name'), e)
+    return result
+
+
+def _send_meeting_with_fixed_rtf(account, item, html_with_cid: str, inline_atts: list) -> bool:
+    """Отправляет встречу с исправленным RTF для Outlook 2013.
+
+    Встреча сохраняется без рассылки, её RTF переписывается, затем
+    приглашения рассылаются обновлением. Если что-то не вышло до рассылки,
+    сохранённая встреча удаляется и возвращается False — вызывающий
+    отправит встречу обычным способом.
+    """
+    try:
+        item.save(send_meeting_invitations='SendToNone')
+    except Exception as e:
+        _logger.warning('send_meeting: RTF path unavailable (%s: %s), plain send',
+                        type(e).__name__, e)
+        return False
+    try:
+        send_with_fixed_rtf(account, item, html_with_cid, inline_atts)
+        return True
+    except Exception as e:
+        _logger.warning('send_meeting: RTF fix failed (%s: %s), plain send',
+                        type(e).__name__, e, exc_info=True)
+    try:
+        item.delete(send_meeting_cancellations='SendToNone')
+    except Exception as e:
+        _logger.error('send_meeting: unsent draft not deleted: %s: %s', type(e).__name__, e)
+    return False
+
+
 def exchange_send_meeting(account: 'Account', subject: str, html_body: str,
                           to: list, cc: list = None, bcc: list = None,
                           location: str = '', start_dt: datetime.datetime = None,
@@ -714,44 +761,29 @@ def exchange_send_meeting(account: 'Account', subject: str, html_body: str,
         start_ews = _to_ews_datetime(start_dt, timezone)
         end_ews   = _to_ews_datetime(end_dt,   timezone)
 
-        # 1. Convert data:image -> cid: attachments so Outlook renders inline images.
-        html_with_cid, inline_atts = _convert_data_images_to_cid(html_body)
+        def build_item():
+            html_with_cid, inline_atts = _convert_data_images_to_cid(html_body)
+            item = CalendarItem(
+                account=account,
+                folder=account.calendar,
+                subject=subject,
+                body=HTMLBody(html_with_cid),
+                location=location or '',
+                start=start_ews,
+                end=end_ews,
+                required_attendees=_to_attendees(to if to else bcc, account),
+                optional_attendees=_to_attendees(cc, account) if cc else None,
+                attachments=inline_atts + _meeting_file_attachments(user_attachments),
+                is_response_requested=bool(request_responses),
+                # Как в Outlook: без запроса ответов нельзя и предложить другое время.
+                allow_new_time_proposal=bool(request_responses),
+            )
+            return item, html_with_cid, inline_atts
 
-        # 2. Build user-supplied FileAttachment objects before the EWS call.
-        user_file_atts = []
-        for file_data in user_attachments:
-            try:
-                raw = base64.b64decode(file_data['content'])
-                user_file_atts.append(FileAttachment(
-                    name=file_data['name'],
-                    content_type=file_data.get('mime_type', 'application/octet-stream'),
-                    content=raw,
-                ))
-            except Exception as e:
-                _logger.warning('attachment skipped %s: %s', file_data.get('name'), e)
-
-        # 3. Create and save the meeting in a single CreateItem call so that
-        #    invitations are dispatched at creation time.  Using two save() calls
-        #    (SendToNone then SendToAllAndSaveCopy) relies on UpdateItem, which
-        #    some Exchange servers silently ignore for invitation dispatch.
-        required = to if to else bcc
-        item = CalendarItem(
-            account=account,
-            folder=account.calendar,
-            subject=subject,
-            body=HTMLBody(html_with_cid),
-            location=location or '',
-            start=start_ews,
-            end=end_ews,
-            required_attendees=_to_attendees(required, account),
-            optional_attendees=_to_attendees(cc, account) if cc else None,
-            attachments=inline_atts + user_file_atts,
-            is_response_requested=bool(request_responses),
-            # Как в Outlook: без запроса ответов нельзя и предложить другое время.
-            allow_new_time_proposal=bool(request_responses),
-        )
-        _logger.debug('send_meeting: dispatching invitations via CreateItem')
-        item.save(send_meeting_invitations='SendToAllAndSaveCopy')
+        if not _send_meeting_with_fixed_rtf(account, *build_item()):
+            # Одним CreateItem: приглашения уходят при создании встречи.
+            item, _, _ = build_item()
+            item.save(send_meeting_invitations='SendToAllAndSaveCopy')
         _logger.info('send_meeting: success subject=%r', subject)
 
     except (ValueError, ConnectionError):
