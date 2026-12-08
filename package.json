@@ -1,6 +1,6 @@
 {
   "name": "email-builder",
-  "version": "2.13.5",
+  "version": "2.13.6",
   "private": true,
   "scripts": {
     "test": "vitest run tests/app.test.js",

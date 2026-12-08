@@ -1564,7 +1564,7 @@ function showSaveTemplateDialog() {
     switchInput.style.cssText = 'opacity:0;width:0;height:0;position:absolute;';
 
     const switchThumb = document.createElement('span');
-    switchThumb.style.cssText = 'position:absolute;inset:0;border-radius:22px;background:#334155;transition:background 0.2s;';
+    switchThumb.style.cssText = 'position:absolute;top: 0; right: 0; bottom: 0; left: 0;border-radius:22px;background:#334155;transition:background 0.2s;';
     const knob = document.createElement('span');
     knob.style.cssText = [
         'position:absolute;width:16px;height:16px;',

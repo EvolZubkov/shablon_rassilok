@@ -718,7 +718,7 @@ const ProfilesAdmin = (() => {
         lbl.innerHTML = `
             <input type="checkbox" ${checked ? 'checked' : ''} style="opacity:0;width:0;height:0;position:absolute">
             <span style="
-                position:absolute;inset:0;
+                position:absolute;top: 0; right: 0; bottom: 0; left: 0;
                 background:${checked ? '#7c3aed' : '#374151'};
                 border-radius:99px;transition:.2s;
             ">

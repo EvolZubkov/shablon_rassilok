@@ -612,6 +612,17 @@ const ExchangeModals = (() => {
                 </div>
               </div>
 
+              <div class="exc-toggle-row">
+                <div>
+                  <div class="exc-label">Запросить ответы</div>
+                  <div class="exc-hint" id="meeting-request-responses-hint"></div>
+                </div>
+                <label class="exc-toggle">
+                  <input type="checkbox" id="meeting-request-responses" checked>
+                  <span class="exc-toggle-track"></span>
+                </label>
+              </div>
+
             </div>
             <div class="exc-footer">
               <button class="exc-btn exc-btn--secondary" onclick="ExchangeModals.closeMeeting()">Отмена</button>
@@ -1299,6 +1310,12 @@ const ExchangeModals = (() => {
         _q('meeting-end-date').value   = dateStr(tomorrow);
         _q('meeting-start-time').value = '10:00';
         _q('meeting-end-time').value   = '11:00';
+        const requestResponses = _q('meeting-request-responses');
+        if (requestResponses) {
+            requestResponses.checked = true;
+            requestResponses.onchange = _updateRequestResponsesHint;
+        }
+        _updateRequestResponsesHint();
 
         _open('exchange-meeting-modal');
     }
@@ -1545,6 +1562,19 @@ const ExchangeModals = (() => {
 
     // ─── Отправка встречи ────────────────────────────────────────────────────
 
+    const REQUEST_RESPONSES_HINTS = {
+        on:  'Включено — участники отвечают и могут предложить другое время',
+        off: 'Выключено — ответы вам не придут, предложить другое время нельзя',
+    };
+
+    /** Подсказка под «Запросить ответы» называет текущее состояние словами. */
+    function _updateRequestResponsesHint() {
+        const toggle = _q('meeting-request-responses');
+        const hint = _q('meeting-request-responses-hint');
+        if (!toggle || !hint) return;
+        hint.textContent = toggle.checked ? REQUEST_RESPONSES_HINTS.on : REQUEST_RESPONSES_HINTS.off;
+    }
+
     async function sendMeeting() {
         const subject   = _q('meeting-subject').value.trim();
         const toRaw     = _q('meeting-to').value.trim();
@@ -1588,7 +1618,8 @@ const ExchangeModals = (() => {
                     subject, to, bcc, from_email: fromEmail,
                     location, start_dt: startDt, end_dt: endDt,
                     html_body: html, attachments,
-                    timezone: -(new Date().getTimezoneOffset() / 60)
+                    timezone: -(new Date().getTimezoneOffset() / 60),
+                    request_responses: _q('meeting-request-responses')?.checked !== false,
                 })
             });
             const data = await r.json();

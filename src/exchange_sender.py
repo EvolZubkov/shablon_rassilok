@@ -685,9 +685,14 @@ def exchange_send_meeting(account: 'Account', subject: str, html_body: str,
                           location: str = '', start_dt: datetime.datetime = None,
                           end_dt: datetime.datetime = None,
                           attachments: list = None,
-                          timezone: float = 3.0) -> None:
+                          timezone: float = 3.0,
+                          request_responses: bool = True) -> None:
     """
     Создаёт встречу через EWS с попыткой встроить inline CID-картинки.
+
+    ``request_responses`` — «Запросить ответы» (``is_response_requested``):
+    при False ответы участников организатору не отправляются и предложить
+    другое время нельзя (``allow_new_time_proposal``), как в Outlook.
     """
     if not to and not bcc:
         raise ValueError('Не указаны участники')
@@ -741,6 +746,9 @@ def exchange_send_meeting(account: 'Account', subject: str, html_body: str,
             required_attendees=_to_attendees(required, account),
             optional_attendees=_to_attendees(cc, account) if cc else None,
             attachments=inline_atts + user_file_atts,
+            is_response_requested=bool(request_responses),
+            # Как в Outlook: без запроса ответов нельзя и предложить другое время.
+            allow_new_time_proposal=bool(request_responses),
         )
         _logger.debug('send_meeting: dispatching invitations via CreateItem')
         item.save(send_meeting_invitations='SendToAllAndSaveCopy')

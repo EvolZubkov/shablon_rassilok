@@ -213,7 +213,7 @@ function initReviewJsonImport() {
     const dropOverlay = document.createElement('div');
     dropOverlay.id = 'review-drop-overlay';
     dropOverlay.style.cssText = `
-        display:none; position:absolute; inset:0; z-index:9998;
+        display:none; position:absolute; top: 0; right: 0; bottom: 0; left: 0; z-index:9998;
         background:rgba(139,92,246,.12); border:2px dashed rgba(139,92,246,.6);
         border-radius:12px; pointer-events:none;
         align-items:center; justify-content:center;

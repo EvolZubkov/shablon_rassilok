@@ -753,7 +753,7 @@ function renderCanvasBlockPreview(block) {
     }).join('');
 
     const placeholder = !elements.length
-        ? `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.2);font-size:12px;pointer-events:none;">Добавьте элементы в настройках</div>`
+        ? `<div style="position:absolute;top: 0; right: 0; bottom: 0; left: 0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.2);font-size:12px;pointer-events:none;">Добавьте элементы в настройках</div>`
         : '';
 
     // Outer div fills block width. Inner .canvas-block-inner is exactly 600px (coordinate space).

@@ -592,11 +592,14 @@ def api_send_meeting():
         timezone  = str(data.get('timezone') or 'Europe/Moscow').strip()
         html_body = _m.prepare_html_for_email(data.get('html_body', ''))
         attachments = data.get('attachments', [])
+        # Без флага (старые окна) ответы запрашиваются, как в Outlook.
+        request_responses = data.get('request_responses') is not False
         _m.exchange_send_meeting(
             account, subject, html_body, to, cc, bcc,
             location, start_dt, end_dt,
             attachments=attachments,
             timezone=timezone,
+            request_responses=request_responses,
         )
         return jsonify({'success': True})
 
