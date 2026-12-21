@@ -427,9 +427,21 @@ def _save_scheduled_letter(schedule_id: str, source: dict, from_email: str,
         current_app.logger.warning('scheduled: копия письма не сохранена', exc_info=True)
 
 
+def _auth_failure_response(label: str, exc: Exception, creds):
+    """Ответ 401 на отказ Exchange в доступе (неверный или устаревший пароль)."""
+    current_app.logger.warning('%s auth error: %s', label, exc)
+    msg = str(exc)
+    if creds and creds.get('auth_type') == 'kerberos':
+        msg = ('Kerberos-аутентификация не удалась. '
+               'Убедитесь, что вы в домене и тикет действителен (kinit). '
+               'Или переключитесь на NTLM в настройках.')
+    return jsonify({'success': False, 'error': msg}), 401
+
+
 @bp.route('/api/send/email', methods=['POST'])
 def api_send_email():
     """Отправляет HTML-письмо через Exchange."""
+    creds = None
     try:
         path = _m.get_credentials_path()
         if not _m.credentials_exist(path):
@@ -520,13 +532,7 @@ def api_send_email():
         return jsonify({'success': True, 'message': msg})
 
     except ExchangeAuthError as e:
-        current_app.logger.warning('send_email auth error: %s', e)
-        msg = str(e)
-        if creds and creds.get('auth_type') == 'kerberos':
-            msg = ('Kerberos-аутентификация не удалась. '
-                   'Убедитесь, что вы в домене и тикет действителен (kinit). '
-                   'Или переключитесь на NTLM в настройках.')
-        return jsonify({'success': False, 'error': msg}), 401
+        return _auth_failure_response('send_email', e, creds)
     except ValueError as e:
         current_app.logger.warning('send_email validation error: %s', e)
         return jsonify({'success': False, 'error': str(e)}), 400
@@ -537,6 +543,9 @@ def api_send_email():
         current_app.logger.error('send_email exchange error: %s', e, exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
     except Exception as e:
+        if _is_auth_error(e):
+            # Тот же отказ, но класс пришёл из другого пути импорта (см. _is_auth_error).
+            return _auth_failure_response('send_email', e, creds)
         current_app.logger.error('send_email unexpected error: %s', e, exc_info=True)
         return jsonify({'success': False, 'error': f'Внутренняя ошибка: {type(e).__name__}'}), 500
 
@@ -544,6 +553,7 @@ def api_send_email():
 @bp.route('/api/send/meeting', methods=['POST'])
 def api_send_meeting():
     """Создаёт встречу в Exchange Calendar."""
+    creds = None
     try:
         path = _m.get_credentials_path()
         if not _m.credentials_exist(path):
@@ -604,13 +614,7 @@ def api_send_meeting():
         return jsonify({'success': True})
 
     except ExchangeAuthError as e:
-        current_app.logger.warning('send_meeting auth error: %s', e)
-        msg = str(e)
-        if creds and creds.get('auth_type') == 'kerberos':
-            msg = ('Kerberos-аутентификация не удалась. '
-                   'Убедитесь, что вы в домене и тикет действителен (kinit). '
-                   'Или переключитесь на NTLM в настройках.')
-        return jsonify({'success': False, 'error': msg}), 401
+        return _auth_failure_response('send_meeting', e, creds)
     except ValueError as e:
         current_app.logger.warning('send_meeting validation error: %s', e)
         return jsonify({'success': False, 'error': str(e)}), 400
@@ -621,5 +625,8 @@ def api_send_meeting():
         current_app.logger.error('send_meeting exchange error: %s', e, exc_info=True)
         return jsonify({'success': False, 'error': str(e)}), 500
     except Exception as e:
+        if _is_auth_error(e):
+            # Тот же отказ, но класс пришёл из другого пути импорта (см. _is_auth_error).
+            return _auth_failure_response('send_meeting', e, creds)
         current_app.logger.error('send_meeting unexpected error: %s', e, exc_info=True)
         return jsonify({'success': False, 'error': f'Внутренняя ошибка: {type(e).__name__}'}), 500

@@ -761,3 +761,14 @@ window.selectBlock = selectBlock;
 window.handleColumnBlockDragStart = handleColumnBlockDragStart;
 window.updateColumnWidth = updateColumnWidth;
 window.updateCanvasContext = updateCanvasContext;
+
+/**
+ * Есть ли на холсте несохранённая работа. Вызывается Qt при закрытии окна
+ * (src/close_guard.py): если true, пользователя спрашивают, точно ли он выходит.
+ */
+window.hasUnsavedChanges = () => {
+    if (window.TemplatesUI?.currentTemplate) {
+        return Boolean(window.TemplatesUI.hasUnsavedChanges?.());
+    }
+    return Boolean(AppState.blocks?.length);
+};

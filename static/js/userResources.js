@@ -28,6 +28,8 @@ const UserResources = (() => {
     let _isAdmin = false;
     /** Active tab: 'shared' | 'personal' */
     let _activeTab = 'shared';
+    /** Категории, раскрытые пользователем; сбрасывается при открытии панели. */
+    const _expandedCategories = new Set();
 
     const CATEGORY_LABELS = {
         'icons':              'Иконки (важно)',
@@ -164,6 +166,7 @@ const UserResources = (() => {
     async function open() {
         if (!_panel) return;
         await load();
+        _expandedCategories.clear(); // при открытии все категории свёрнуты
         _renderPanel();
         _panel.classList.add('open');
         if (_overlay) _overlay.classList.add('active');
@@ -233,7 +236,9 @@ const UserResources = (() => {
         const headerBtn = document.createElement('button');
         headerBtn.type = 'button';
         headerBtn.className = 'templates-category-header';
-        headerBtn.setAttribute('aria-expanded', 'true');
+        const expandKey = `${_activeTab}:${category}`;
+        const expanded = _expandedCategories.has(expandKey);
+        headerBtn.setAttribute('aria-expanded', String(expanded));
         headerBtn.innerHTML =
             `<span class="tcg-title">${CATEGORY_LABELS[category] || category}</span>` +
             `<svg class="tcg-chevron" width="14" height="14" viewBox="0 0 24 24" ` +
@@ -283,12 +288,15 @@ const UserResources = (() => {
 
         // Collapsible body
         const body = document.createElement('div');
-        body.className = 'templates-category-body';
+        body.className = 'templates-category-body' +
+            (expanded ? '' : ' templates-category-body--collapsed');
 
         headerBtn.addEventListener('click', () => {
             const open = headerBtn.getAttribute('aria-expanded') === 'true';
             headerBtn.setAttribute('aria-expanded', String(!open));
             body.classList.toggle('templates-category-body--collapsed', open);
+            if (open) _expandedCategories.delete(expandKey);
+            else _expandedCategories.add(expandKey);
         });
 
         if (!items.length) {

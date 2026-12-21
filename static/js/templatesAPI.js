@@ -233,7 +233,7 @@ const TemplatesAPI = {
         try {
             const response = await fetch(`${this.baseURL}/rename`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...(type === 'personal' ? this._userHeader() : {}) },
                 body: JSON.stringify({ id, newName, type }),
             });
             const data = await response.json();
@@ -287,7 +287,7 @@ const TemplatesAPI = {
         try {
             const response = await fetch(`${this.baseURL}/preview`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...(type === 'personal' ? this._userHeader() : {}) },
                 body: JSON.stringify({ id, type, preview, previewVersion: TEMPLATE_PREVIEW_VERSION }),
             });
             const data = await response.json();

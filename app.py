@@ -3716,7 +3716,7 @@ def _run_webview_or_browser() -> None:
     try:
         from PyQt5.QtWidgets import QApplication, QMainWindow
         from PyQt5.QtWebEngineWidgets import QWebEngineView
-        from PyQt5.QtCore import QUrl, Qt
+        from PyQt5.QtCore import QUrl, Qt, QTimer
         from PyQt5.QtGui import QIcon
 
         global _qt_app
@@ -3748,7 +3748,21 @@ def _run_webview_or_browser() -> None:
         except Exception:
             app_icon = None
 
-        window = QMainWindow()
+        from src.close_guard import CloseGuard, confirm_exit_dialog
+
+        class MainWindow(QMainWindow):
+            """Окно, которое переспрашивает при закрытии с несохранёнными изменениями."""
+
+            def __init__(self):
+                super().__init__()
+                self.view = None  # задаётся после создания QWebEngineView
+                self._close_guard = CloseGuard(
+                    self, lambda: confirm_exit_dialog(self), QTimer.singleShot)
+
+            def closeEvent(self, event):
+                self._close_guard.on_close_event(event, self.view)
+
+        window = MainWindow()
         role_label = 'Admin' if APP_MODE == 'admin' else 'User'
         window.setWindowTitle(f'Почтелье {__version__} [{role_label}]')
         window.resize(1280, 800)
@@ -4004,6 +4018,7 @@ def _run_webview_or_browser() -> None:
             profile = QWebEngineProfile.defaultProfile()
             profile.setHttpCacheType(QWebEngineProfile.NoCache)
         view.load(QUrl(url))
+        window.view = view
         window.setCentralWidget(view)
         window.show()
 
@@ -4027,6 +4042,18 @@ def _run_webview_or_browser() -> None:
 # ============================================================================
 # ГЛАВНАЯ ФУНКЦИЯ ЗАПУСКА
 # ============================================================================
+
+
+def _backup_personal_templates() -> None:
+    """Zip личных шаблонов в CACHE_BASE/backups; сбой копии не мешает запуску."""
+    from src.template_backup import backup_personal_templates
+    try:
+        path = backup_personal_templates(
+            os.path.join(CACHE_BASE, 'templates'), os.path.join(CACHE_BASE, 'backups'))
+        if path:
+            _logger.info('Резервная копия личных шаблонов: %s', path)
+    except Exception as exc:  # noqa: BLE001 — копия не должна ронять запуск
+        _logger.warning('Не удалось сделать резервную копию личных шаблонов: %s', exc)
 
 
 def main():
@@ -4054,6 +4081,8 @@ def main():
         print(f"📁 Сетевой ресурс: {NETWORK_RESOURCES_PATH}")
         print(f"💾 Локальный кеш: {CACHE_DIR}")
         print("=" * 60 + "\n")
+
+        _backup_personal_templates()
 
         candidate = _get_runtime_repo_path() or ''
 

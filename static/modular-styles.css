@@ -2391,6 +2391,17 @@ dialog.app-dialog::backdrop {
   color: #ffffff;
 }
 
+/* Кнопки в шапке окна: сброс формы рядом с крестиком (без flex-gap: Chromium 83) */
+.exc-header-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.exc-header-actions > * + * {
+  margin-left: 8px;
+}
+
 /* Тело */
 .exc-body {
   flex: 1;
@@ -4448,3 +4459,36 @@ body.admin-mode-page .settings-panel {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ============================================================================
+   Отступы без flex-gap (встроенный Chromium 83 его не знает).
+   Класс no-flex-gap ставит js/shared/flexGapFallback.js; у современных
+   браузеров класса нет, и работают обычные gap выше.
+   ============================================================================ */
+.no-flex-gap .exc-body > * + * { margin-top: 14px; }
+.no-flex-gap .exc-field > * + * { margin-top: 6px; }
+.no-flex-gap .exc-label > * + * { margin-left: 4px; }
+.no-flex-gap .exc-label .exc-hint { margin-left: 4px; }
+.no-flex-gap .exc-drop-wrap > .exc-pick-btn { margin-left: 8px; }
+.no-flex-gap .exc-input-with-btn > * + * { margin-left: 6px; }
+.no-flex-gap .exc-from-row > * + * { margin-left: 8px; }
+.no-flex-gap .exc-kerberos-badge > * + * { margin-left: 8px; }
+.no-flex-gap .exc-footer > * + * { margin-left: 8px; }
+.no-flex-gap .exc-comment-toggle > * + * { margin-left: 8px; }
+.no-flex-gap .exc-channel-switch > * + * { margin-left: 4px; }
+.no-flex-gap .exc-toggle-row > * + * { margin-left: 12px; }
+.no-flex-gap .exc-smtp-collapse > * + *,
+.no-flex-gap .exc-extra-body > * + * { margin-top: 12px; }
+.no-flex-gap .exchange-settings-pane.is-active > * + * { margin-top: 16px; }
+.no-flex-gap .exchange-settings-footer-actions > * + * { margin-left: 8px; }
+
+@media (max-height: 720px) {
+  .no-flex-gap .exc-body > * + * { margin-top: 8px; }
+}
+
+/* Окно настроек подключения плотнее остальных */
+.no-flex-gap #exchange-credentials-modal .exc-body > * + *,
+.no-flex-gap #exchange-credentials-modal .exc-field > * + * { margin-top: 4px; }
+.no-flex-gap #exchange-credentials-modal .exchange-settings-pane.is-active > * + * { margin-top: 4px; }
+.no-flex-gap #exchange-credentials-modal .exc-label > * + *,
+.no-flex-gap #exchange-credentials-modal .exc-footer > * + * { margin-left: 4px; }

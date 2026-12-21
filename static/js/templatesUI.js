@@ -279,6 +279,10 @@ const TemplatesUI = {
     _refreshTimer: null,
     /** Active scope filter: 'shared' | 'personal' */
     _activeScope: 'shared',
+    /** Названия категорий, раскрытых пользователем; сбрасывается при открытии панели. */
+    _expandedCategories: new Set(),
+    /** Идёт поиск: категории с найденными шаблонами раскрыты. */
+    _searching: false,
     /** Currently previewed template metadata for quick admin preview. */
     _previewTemplate: null,
     /** Snapshot of blocks rendered inside the shared preview modal. */
@@ -373,6 +377,7 @@ const TemplatesUI = {
         }
 
         this.isOpen = true;
+        this._expandedCategories.clear(); // при открытии все категории свёрнуты
         this.panel.classList.add('active');
         this.overlay.classList.add('active');
 
@@ -487,6 +492,7 @@ const TemplatesUI = {
 
     renderTemplates(filteredTemplates = null) {
         this.closeRowPreview();
+        this._searching = Boolean(filteredTemplates);
         const source = filteredTemplates || this.templates;
         const scope = this._activeScope;
         const templatesToRender = {
@@ -558,24 +564,28 @@ const TemplatesUI = {
     _appendFoldableCategory(title, itemEls) {
         const wrapper = document.createElement('div');
         wrapper.className = 'templates-category-group';
+        const expanded = this._searching || this._expandedCategories.has(title);
 
         const header = document.createElement('button');
         header.type = 'button';
         header.className = 'templates-category-header';
-        header.setAttribute('aria-expanded', 'true');
+        header.setAttribute('aria-expanded', String(expanded));
         header.innerHTML = `<span class="tcg-title">${TextSanitizer.escapeHTML(title)}</span>` +
             `<svg class="tcg-chevron" width="14" height="14" viewBox="0 0 24 24" ` +
             `fill="none" stroke="currentColor" stroke-width="2">` +
             `<polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
         const body = document.createElement('div');
-        body.className = 'templates-category-body';
+        body.className = 'templates-category-body' +
+            (expanded ? '' : ' templates-category-body--collapsed');
         itemEls.forEach(el => body.appendChild(el));
 
         header.addEventListener('click', () => {
             const open = header.getAttribute('aria-expanded') === 'true';
             header.setAttribute('aria-expanded', String(!open));
             body.classList.toggle('templates-category-body--collapsed', open);
+            if (open) this._expandedCategories.delete(title);
+            else this._expandedCategories.add(title);
         });
 
         wrapper.appendChild(header);
@@ -619,6 +629,7 @@ const TemplatesUI = {
         const nameSpan = document.createElement('span');
         nameSpan.className = 'template-name';
         nameSpan.textContent = template.name;
+        nameSpan.title = template.name;
         div.appendChild(nameSpan);
 
         // Star button — favorite toggle (non-preset templates only)

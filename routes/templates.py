@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, current_app, jsonify, request
 
 from src.category_visibility import filter_shared_templates, is_category_allowed
+from src.user_key_store import load_last_user_key, remember_user_key
 
 import app as _m  # module reference — gives live access to all app.py globals
 
@@ -38,11 +39,21 @@ def _get_user_key() -> str:
     """Extract the user identifier from the ``X-User-Key`` request header.
 
     The header is set by the user-facing frontend so that each user's
-    personal templates are stored in a separate subdirectory.  Returns an
-    empty string when the header is absent (falls back to the 'default'
-    slug in :func:`app.get_personal_templates_dir`).
+    personal templates are stored in a separate subdirectory.  When the header
+    is absent, returns the last key remembered in ``user_key.json`` (or an
+    empty string, which falls back to the 'default' slug in
+    :func:`app.get_personal_templates_dir`).
     """
-    return (request.headers.get('X-User-Key') or '').strip()[:200]
+    key = (request.headers.get('X-User-Key') or '').strip()[:200]
+    if key:
+        try:
+            remember_user_key(_m.CACHE_BASE, key)
+        except OSError as exc:
+            current_app.logger.warning('user_key: не удалось сохранить ключ: %s', exc)
+        return key
+    # Ключ неизвестен (после переустановки нет credentials.json): берём последний
+    # известный, чтобы не открывать пустую папку default вместо личных шаблонов.
+    return load_last_user_key(_m.CACHE_BASE)
 
 
 @bp.route('/api/templates/list', methods=['GET'])

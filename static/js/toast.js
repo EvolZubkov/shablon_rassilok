@@ -34,7 +34,41 @@ const Toast = (() => {
         warning: { bg: '#d97706', border: '#b45309', icon: '⚠️' },
     };
 
-    function show(message, type = 'info', duration = DEFAULT_DURATION) {
+    /**
+     * Ряд кнопок под текстом уведомления.
+     * @param {HTMLElement} el - уведомление, которое закрывается после клика.
+     * @param {{label: string, onClick: Function, keepOpen?: boolean}[]} actions
+     */
+    function buildActions(el, actions) {
+        const row = document.createElement('div');
+        row.style.cssText = 'margin-top:8px;display:flex;flex-wrap:wrap;';
+        actions.forEach((action, index) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = action.label;
+            btn.style.cssText = `
+                height: 28px;
+                padding: 0 12px;
+                margin-left: ${index ? 8 : 0}px;
+                border: 1px solid rgba(255,255,255,0.6);
+                border-radius: 6px;
+                background: rgba(255,255,255,0.16);
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+            `;
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                if (!action.keepOpen) dismiss(el);
+                action.onClick?.();
+            });
+            row.appendChild(btn);
+        });
+        return row;
+    }
+
+    function show(message, type = 'info', duration = DEFAULT_DURATION, options = {}) {
         if (!message || !String(message).trim()) return;
         if (!['success', 'error', 'info', 'warning'].includes(type)) type = 'info';
 
@@ -68,6 +102,9 @@ const Toast = (() => {
             word-break: break-word;
         `;
         el.textContent = message;
+        if (Array.isArray(options.actions) && options.actions.length) {
+            el.appendChild(buildActions(el, options.actions));
+        }
         el.title = 'Нажмите чтобы закрыть';
         el.addEventListener('click', () => dismiss(el));
 
@@ -121,7 +158,7 @@ const Toast = (() => {
     return {
         show,
         success: (msg, dur) => show(msg, 'success', dur),
-        error:   (msg, dur) => show(msg, 'error',   dur),
+        error:   (msg, dur, options) => show(msg, 'error', dur, options),
         info:    (msg, dur) => show(msg, 'info',    dur),
         warning: (msg, dur) => show(msg, 'warning', dur),
         loading,

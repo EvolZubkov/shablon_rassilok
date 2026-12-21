@@ -334,9 +334,17 @@ const ExchangeModals = (() => {
           <div class="exc-panel exc-panel--md">
             <div class="exc-header">
               <span class="exc-title">📧 Отправить письмо</span>
-              <button class="exc-close" onclick="ExchangeModals.closeEmail()">
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              </button>
+              <div class="exc-header-actions">
+                <button type="button" class="exc-close exc-reset" id="email-reset-btn"
+                        title="Сбросить форму" aria-label="Сбросить форму"
+                        onclick="ExchangeModals.resetEmailForm()">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                </button>
+                <button type="button" class="exc-close" title="Закрыть" aria-label="Закрыть"
+                        onclick="ExchangeModals.closeEmail()">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+              </div>
             </div>
             <div class="exc-body">
 
@@ -733,7 +741,11 @@ const ExchangeModals = (() => {
         }
     }
 
-    async function openCredentials() {
+    /**
+     * @param {{focusPassword?: boolean}} [options] focusPassword — после ошибки
+     *   авторизации сразу ставит курсор в поле пароля.
+     */
+    async function openCredentials(options = {}) {
         _open('exchange-credentials-modal');
         _setActiveSettingsTab('exchange');
 
@@ -790,6 +802,7 @@ const ExchangeModals = (() => {
         const wantKerberos = window._kerberosUnlocked
             && (savedIsKerberos || (!status.auth_type && kerberosAvailable));
         _applyAuthTypeUI(wantKerberos);
+        if (options.focusPassword && !wantKerberos && passwordInput) passwordInput.focus();
 
         // Restore saved Kerberos realm
         const realmInput = _q('exc-krb-realm');
@@ -916,7 +929,7 @@ const ExchangeModals = (() => {
             if (data.success) {
                 _showTestResult('Подключение успешно', 'success');
             } else {
-                _showTestResult(data.error || 'Ошибка подключения', 'error');
+                _showTestResult(ErrorReport.explain(data.error || 'Ошибка подключения', r.status), 'error');
             }
         } catch {
             _showTestResult('Нет связи с сервером приложения', 'error');
@@ -1193,7 +1206,8 @@ const ExchangeModals = (() => {
                 }
                 return true;
             } else {
-                Toast.error(data.error || 'Ошибка сохранения');
+                ErrorReport.show(data.error || 'Ошибка сохранения',
+                    { status: r.status, context: 'Сохранение настроек Exchange' });
                 return false;
             }
         } catch {
@@ -1243,7 +1257,8 @@ const ExchangeModals = (() => {
         // Заполняем тему из текущего шаблона
         const tpl = (typeof UserAppState !== 'undefined')
             ? UserAppState.currentTemplate : null;
-        if (tpl?.name) _q('email-subject').value = tpl.name;
+        // Введённую ранее тему не затираем: форма хранится до сброса или отправки.
+        if (tpl?.name && !_q('email-subject').value.trim()) _q('email-subject').value = tpl.name;
 
         _open('exchange-email-modal');
 
@@ -1259,8 +1274,17 @@ const ExchangeModals = (() => {
         if (!checked && _emailDtp) _emailDtp.clear();
     }
 
+    /**
+     * Закрыть окно, не трогая заполненные поля: случайный клик мимо окна
+     * не должен стоить пользователю введённых настроек.
+     */
     function closeEmail() {
         _close('exchange-email-modal');
+        _emailDtp?.close();
+    }
+
+    /** Сбросить вложения, комментарий, согласование и расписание. */
+    function _resetEmailExtras() {
         _attachments.email = [];
         const list = _q('email-attachments-list');
         if (list) list.innerHTML = '';
@@ -1277,8 +1301,35 @@ const ExchangeModals = (() => {
         const schedTgl = _q('email-schedule-toggle');
         if (schedTgl) schedTgl.checked = false;
         _onScheduleToggle(false);
-        // При следующем открытии пикер пересоздастся — убираем старый дропдаун с body
-        if (_emailDtp) { _emailDtp.destroy(); _emailDtp = null; }
+    }
+
+    /** Вернуть форму письма к чистому состоянию (кнопка в шапке окна). */
+    async function resetEmailForm() {
+        const confirmed = await _confirmReset();
+        if (!confirmed) return;
+
+        const tpl = (typeof UserAppState !== 'undefined') ? UserAppState.currentTemplate : null;
+        _q('email-subject').value = tpl?.name || '';
+        ['email-to', 'email-cc', 'email-bcc', 'email-from-custom', 'email-comment-text']
+            .forEach((id) => { const el = _q(id); if (el) el.value = ''; });
+        const fromSelect = _q('email-from');
+        if (fromSelect) fromSelect.selectedIndex = 0;
+
+        const receipt = _q('email-read-receipt');
+        if (receipt) receipt.checked = false;
+        const importance = _q('email-importance');
+        importance?.querySelectorAll('.bm-imp-btn').forEach((btn) => {
+            btn.classList.toggle('bm-imp-active', btn.dataset.val === 'normal');
+        });
+        _resetEmailExtras();
+        Toast.info('Форма очищена');
+    }
+
+    function _confirmReset() {
+        const message = 'Очистить все поля формы отправки? Тема вернётся к названию шаблона.';
+        return typeof showConfirmDialog === 'function'
+            ? showConfirmDialog(message)
+            : Promise.resolve(window.confirm(message));
     }
 
     // ─── Send Meeting: открыть ────────────────────────────────────────────────
@@ -1544,13 +1595,16 @@ const ExchangeModals = (() => {
                 if (typeof EmailHistoryStore !== 'undefined') {
                     EmailHistoryStore.addMany([...to, ...cc, ...bcc]);
                 }
+                _resetEmailExtras();
                 closeEmail();
             } else if (r.status === 401) {
-                Toast.error('Ошибка авторизации. Проверьте настройки подключения.');
+                ErrorReport.show(data.error || 'Ошибка авторизации',
+                    { status: r.status, context: 'Отправка письма', support: false });
                 closeEmail();
-                openCredentials();
+                openCredentials({ focusPassword: true });
             } else {
-                Toast.error(data.error || 'Ошибка отправки');
+                ErrorReport.show(data.error || 'Ошибка отправки',
+                    { status: r.status, context: 'Отправка письма' });
             }
         } catch {
             Toast.error('Нет связи с сервером');
@@ -1630,11 +1684,13 @@ const ExchangeModals = (() => {
                 }
                 closeMeeting();
             } else if (r.status === 401) {
-                Toast.error('Ошибка авторизации. Проверьте настройки подключения.');
+                ErrorReport.show(data.error || 'Ошибка авторизации',
+                    { status: r.status, context: 'Создание встречи', support: false });
                 closeMeeting();
-                openCredentials();
+                openCredentials({ focusPassword: true });
             } else {
-                Toast.error(data.error || 'Ошибка создания встречи');
+                ErrorReport.show(data.error || 'Ошибка создания встречи',
+                    { status: r.status, context: 'Создание встречи' });
             }
         } catch {
             Toast.error('Нет связи с сервером');
@@ -2044,7 +2100,7 @@ const ExchangeModals = (() => {
     return {
         init,
         openCredentials, closeCredentials,
-        openEmail,       closeEmail,
+        openEmail,       closeEmail,    resetEmailForm,
         openMeeting,     closeMeeting,
         saveCredentials,
         saveSettings,

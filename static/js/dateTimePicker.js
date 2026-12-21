@@ -366,6 +366,7 @@
                 closeDrop();
                 trigger.innerHTML = `<span class="exc-dtp__trigger-placeholder">Выберите дату и время</span>${CAL_ICO}`;
             },
+            close() { closeDrop(); },
             destroy() { closeDrop(); drop.remove(); wrapper.innerHTML = ''; },
         };
     }

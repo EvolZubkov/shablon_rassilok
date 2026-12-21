@@ -443,6 +443,16 @@ function renderTemplateCards() {
                 </svg>
             </button>`
             : '';
+        const renameBtn = isPersonalTab
+            ? `<button type="button" class="btn-rename-personal"
+                    data-id="${id}"
+                    title="Переименовать шаблон" aria-label="Переименовать шаблон">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+            </button>`
+            : '';
         return `
         <div class="template-card" data-id="${id}" data-type="${type}">
             <div class="template-card-preview" data-id="${id}" data-type="${type}">
@@ -459,6 +469,7 @@ function renderTemplateCards() {
                     </button>
                 </div>
             </div>
+            ${renameBtn}
             ${trashBtn}
             <button type="button" class="btn-favorite${favCls}"
                     data-id="${id}" data-type="${type}"
@@ -469,7 +480,7 @@ function renderTemplateCards() {
                 </svg>
             </button>
             <div class="template-card-info">
-                <div class="template-card-name">${name}</div>
+                <div class="template-card-name" title="${name}">${name}</div>
                 <div class="template-card-meta">${cat}</div>
             </div>
         </div>
@@ -485,6 +496,7 @@ function renderTemplateCards() {
             if (e.target.closest('.btn-template-preview')) return;
             if (e.target.closest('.btn-favorite')) return;
             if (e.target.closest('.btn-delete-personal')) return;
+            if (e.target.closest('.btn-rename-personal')) return;
             openTemplate(card.dataset.id, card.dataset.type);
         });
     });
@@ -493,6 +505,13 @@ function renderTemplateCards() {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             previewTemplate(btn.dataset.id, btn.dataset.type);
+        });
+    });
+
+    grid.querySelectorAll('.btn-rename-personal').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            renamePersonalTemplate(btn.dataset.id);
         });
     });
 
@@ -948,6 +967,110 @@ async function updatePersonalTemplate(id) {
     }
 }
 
+const TEMPLATE_NAME_MAX_LENGTH = 200; // как ограничение на сервере (routes/templates.py)
+
+/**
+ * Окно переименования личного шаблона.
+ * @param {string} currentName
+ * @returns {Promise<string|null>} новое название; null — отмена или без изменений
+ */
+function showRenameTemplateDialog(currentName) {
+    return new Promise((resolve) => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'app-dialog';
+
+        const form = document.createElement('form');
+
+        const title = document.createElement('h3');
+        title.className = 'app-dialog__title';
+        title.textContent = 'Переименовать шаблон';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'app-dialog__input';
+        input.maxLength = TEMPLATE_NAME_MAX_LENGTH;
+        input.value = currentName;
+        input.setAttribute('aria-label', 'Название шаблона');
+
+        const error = document.createElement('p');
+        error.className = 'app-dialog__error';
+        error.hidden = true;
+
+        const actions = document.createElement('div');
+        actions.className = 'app-dialog__actions';
+
+        const finish = (value) => {
+            dlg.close();
+            dlg.remove();
+            resolve(value);
+        };
+
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'app-dialog__btn';
+        cancel.textContent = 'Отмена';
+        cancel.addEventListener('click', () => finish(null));
+
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'app-dialog__btn app-dialog__btn--primary';
+        save.textContent = 'Сохранить';
+
+        actions.append(cancel, save);
+        form.append(title, input, error, actions);
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const value = input.value.trim();
+            if (!value) {
+                error.textContent = 'Введите название шаблона';
+                error.hidden = false;
+                input.focus();
+                return;
+            }
+            finish(value === currentName ? null : value);
+        });
+
+        dlg.appendChild(form);
+        dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
+        document.body.appendChild(dlg);
+        dlg.showModal();
+        input.focus();
+        input.select();
+    });
+}
+
+/**
+ * Переименовать личный шаблон через отдельное окно.
+ * @param {string} id
+ */
+async function renamePersonalTemplate(id) {
+    const template = UserAppState.personalTemplates.find(t => t.id === id);
+    if (!template) return;
+
+    const newName = await showRenameTemplateDialog(template.name);
+    if (!newName) return;
+
+    const toaster = Toast.loading('Сохранение…');
+    try {
+        const ok = await TemplatesAPI.rename(id, newName, 'personal');
+        if (!ok) {
+            toaster.dismiss(); // причину уже показал TemplatesAPI.rename
+            return;
+        }
+        if (UserAppState.currentTemplate?.id === id) {
+            UserAppState.currentTemplate = { ...UserAppState.currentTemplate, name: newName };
+            updateUserEditorMeta();
+        }
+        toaster.resolve('success', 'Шаблон переименован');
+        await loadPersonalTemplates();
+        renderCategoryTabs();
+        renderTemplateCards();
+    } catch (e) {
+        console.error('[USER APP] Error renaming personal template:', e);
+        toaster.resolve('error', 'Не удалось переименовать шаблон');
+    }
+}
+
 /**
  * Удалить личный шаблон с подтверждением
  */
@@ -1180,5 +1303,11 @@ function updateUserEditorMeta() {
 }
 
 window.updateUserEditorMeta = updateUserEditorMeta;
+
+/**
+ * Есть ли несохранённая работа. Вызывается Qt при закрытии окна
+ * (src/close_guard.py): если true, пользователя спрашивают, точно ли он выходит.
+ */
+window.hasUnsavedChanges = () => Boolean(UserAppState.blocks?.length && UserAppState.isDirty);
 // Запуск приложения при загрузке страницы
 document.addEventListener('DOMContentLoaded', initUserApp);

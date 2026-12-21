@@ -2728,6 +2728,63 @@ body {
   pointer-events: none;
 }
 
+/* Rename (pencil) button on personal template cards: левее корзины */
+.btn-rename-personal {
+  position: absolute;
+  top: 6px;
+  right: 70px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s, background 0.15s, transform 0.15s;
+  padding: 0;
+}
+.template-card:hover .btn-rename-personal {
+  opacity: 1;
+}
+.btn-rename-personal:hover {
+  background: rgba(124, 58, 237, 0.85);
+  color: #fff;
+  transform: scale(1.15);
+}
+.btn-rename-personal svg {
+  pointer-events: none;
+}
+
+/* Поле ввода в диалогах (переименование шаблона) */
+.app-dialog__input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin: 0 0 24px;
+  padding: 0 12px;
+  border: 1px solid var(--border-color, #334155);
+  border-radius: 8px;
+  background: var(--bg-primary, #0f172a);
+  color: var(--text-primary, #f9fafb);
+  font-size: 14px;
+}
+.app-dialog__input:focus {
+  outline: none;
+  border-color: #7c3aed;
+}
+.app-dialog__error {
+  margin: -16px 0 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #f87171;
+}
+
 /* Favorites category tab highlight */
 .category-tab--favorites {
   border-color: #fbbf24;
@@ -2910,6 +2967,17 @@ body {
 .exc-close:hover {
   background: var(--exchange-modal-close-hover-bg, #4a5c7c);
   color: #ffffff;
+}
+
+/* Кнопки в шапке окна: сброс формы рядом с крестиком (без flex-gap: Chromium 83) */
+.exc-header-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.exc-header-actions > * + * {
+  margin-left: 8px;
 }
 
 /* Тело */
@@ -4264,4 +4332,160 @@ dialog.app-dialog::backdrop {
       "search search"
       "tabs tabs";
   }
+}
+
+/* ============================================================================
+   Отступы без flex-gap (встроенный Chromium 83 его не знает).
+   Класс no-flex-gap ставит js/shared/flexGapFallback.js; у современных
+   браузеров класса нет, и работают обычные gap выше.
+   ============================================================================ */
+.no-flex-gap .exc-body > * + * { margin-top: 14px; }
+.no-flex-gap .exc-field > * + * { margin-top: 6px; }
+.no-flex-gap .exc-label > * + * { margin-left: 4px; }
+.no-flex-gap .exc-label .exc-hint { margin-left: 4px; }
+.no-flex-gap .exc-drop-wrap > .exc-pick-btn { margin-left: 8px; }
+.no-flex-gap .exc-input-with-btn > * + * { margin-left: 6px; }
+.no-flex-gap .exc-from-row > * + * { margin-left: 8px; }
+.no-flex-gap .exc-kerberos-badge > * + * { margin-left: 8px; }
+.no-flex-gap .exc-footer > * + * { margin-left: 8px; }
+.no-flex-gap .exc-comment-toggle > * + * { margin-left: 8px; }
+.no-flex-gap .exc-channel-switch > * + * { margin-left: 4px; }
+.no-flex-gap .exc-toggle-row > * + * { margin-left: 12px; }
+.no-flex-gap .exc-smtp-collapse > * + *,
+.no-flex-gap .exc-extra-body > * + * { margin-top: 12px; }
+.no-flex-gap .exchange-settings-pane.is-active > * + * { margin-top: 16px; }
+.no-flex-gap .exchange-settings-footer-actions > * + * { margin-left: 8px; }
+
+@media (max-height: 720px) {
+  .no-flex-gap .exc-body > * + * { margin-top: 8px; }
+}
+
+/* Окно настроек подключения плотнее остальных */
+.no-flex-gap #exchange-credentials-modal .exc-body > * + *,
+.no-flex-gap #exchange-credentials-modal .exc-field > * + * { margin-top: 4px; }
+.no-flex-gap #exchange-credentials-modal .exchange-settings-pane.is-active > * + * { margin-top: 4px; }
+.no-flex-gap #exchange-credentials-modal .exc-label > * + *,
+.no-flex-gap #exchange-credentials-modal .exc-footer > * + * { margin-left: 4px; }
+
+/* Кнопки диалогов (самодостаточные, без зависимости от .btn-editor) */
+.app-dialog__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border-color, #334155);
+  border-radius: 8px;
+  background: var(--bg-hover, #334155);
+  color: var(--text-primary, #e5e7eb);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.app-dialog__btn:hover {
+  background: var(--bg-active, #475569);
+}
+.app-dialog__btn--primary {
+  border-color: #7c3aed;
+  background: #7c3aed;
+  color: #fff;
+  font-weight: 600;
+}
+.app-dialog__btn--primary:hover {
+  border-color: #6d28d9;
+  background: #6d28d9;
+}
+.app-dialog__actions > .app-dialog__btn + .app-dialog__btn {
+  margin-left: 8px;
+}
+
+/* Окно «Обращение в поддержку» */
+dialog.support-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.support-dialog__lead {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary, #cbd5e1);
+}
+.support-steps {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.support-step {
+  display: flex;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid rgba(34, 197, 94, 0.28);
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.08);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-primary, #e5e7eb);
+}
+.support-step + .support-step {
+  margin-top: 8px;
+}
+.support-step--warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+}
+.support-step__icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 12px;
+  color: #22c55e;
+}
+.support-step--warn .support-step__icon {
+  color: #f59e0b;
+}
+.support-step__body {
+  flex: 1;
+  min-width: 0;
+}
+.support-step__path {
+  display: block;
+  margin-top: 4px;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary, #94a3b8);
+  overflow-wrap: anywhere;
+}
+.support-contact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+  border: 1px solid var(--border-color, #334155);
+  border-radius: 8px;
+  background: var(--bg-primary, #0f172a);
+}
+.support-contact__label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary, #94a3b8);
+}
+.support-contact__value {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text-primary, #f9fafb);
+  user-select: text;
+}
+.support-dialog__hint {
+  margin: 8px 0 24px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary, #94a3b8);
 }
