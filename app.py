@@ -2938,9 +2938,27 @@ def get_personal_templates_dir(user_key: str = '') -> str:
     Falls back to the ``'default'`` subdirectory when no key is supplied.
     """
     slug = _personal_user_slug(user_key)
-    path = os.path.join(CACHE_BASE, 'templates', slug)
+    root = os.path.join(CACHE_BASE, 'templates')
+    path = os.path.join(root, slug)
     os.makedirs(path, exist_ok=True)
+    _migrate_default_once(root, slug)
     return path
+
+
+_migrated_personal = set()
+
+
+def _migrate_default_once(root: str, slug: str) -> None:
+    """Перенести шаблоны из default в папку пользователя (один раз за запуск на папку)."""
+    marker = (root, slug)
+    if slug == 'default' or marker in _migrated_personal:
+        return
+    _migrated_personal.add(marker)
+    from src.personal_migration import migrate_default_templates
+    try:
+        migrate_default_templates(root, slug)
+    except Exception as exc:  # noqa: BLE001 — перенос не должен ломать работу с шаблонами
+        _logger.warning('Перенос шаблонов из default не удался: %s', exc)
 
 
 def get_user_from_system():
