@@ -1728,10 +1728,7 @@ function showSaveTemplateDialog() {
         confirmCatBtn.disabled = true;
         const saved = await TemplatesAPI.saveCategory(trimmed);
         confirmCatBtn.disabled = false;
-        if (!saved) {
-            Toast.error('Не удалось создать категорию');
-            return;
-        }
+        if (!saved) return; // причину уже показал TemplatesAPI.saveCategory
 
         const option = document.createElement('option');
         option.value = trimmed;

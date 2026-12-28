@@ -24,6 +24,7 @@ from flask import abort
 import re
 import uuid
 import unicodedata
+import errno
 import tempfile
 import mimetypes
 import webbrowser
@@ -2842,41 +2843,70 @@ def _network_categories_file() -> str:
     return os.path.join(NETWORK_RESOURCES_PATH, 'templates', 'categories.json')
 
 
-def _mirror_template_to_network(cache_filepath: str, data: dict) -> None:
-    """Replicate a template written to local cache to the authoritative network path.
+class NetworkWriteError(Exception):
+    """Изменение общего ресурса не записано в сетевую папку репозитория.
 
-    Called by admin routes after every write so that other clients' background
-    sync can pick up the change.  Failures are logged and swallowed — the
-    local cache write has already succeeded.
+    Сеть — единственный источник истины: локальный кеш при следующей синхронизации
+    перезаписывается ею. Поэтому правка, не попавшая в сеть, не считается
+    сохранённой, и маршруты отвечают ошибкой, а не «успехом».
+
+    :ivar denied: True, если причина — нет прав на запись (EACCES, EPERM, EROFS).
+    :ivar user_message: Текст для пользователя.
     """
+
+    _DENIED_ERRNOS = (errno.EACCES, errno.EPERM, errno.EROFS)
+
+    def __init__(self, action: str, cause: Exception) -> None:
+        super().__init__(f'{action}: {cause}')
+        self.cause = cause
+        self.denied = (isinstance(cause, PermissionError)
+                       or getattr(cause, 'errno', None) in self._DENIED_ERRNOS)
+        if self.denied:
+            self.user_message = ('Нет прав на запись в сетевую папку ресурсов. '
+                                 'Изменения не сохранены. Обратитесь к администратору репозитория.')
+        else:
+            self.user_message = ('Сетевая папка ресурсов недоступна для записи. '
+                                 'Изменения не сохранены, попробуйте позже.')
+
+
+def _mirror_template_to_network(cache_filepath: str, data: dict) -> None:
+    """Write a shared template to the authoritative network path.
+
+    Called by admin routes *before* the local cache is written, so a template
+    that did not reach the network never appears saved.
+
+    :raises NetworkWriteError: the network folder could not be written.
+    """
+    cache_base = os.path.join(CACHE_DIR, 'templates')
+    net_base   = _network_templates_dir()
+    if os.path.normcase(os.path.abspath(cache_base)) == os.path.normcase(os.path.abspath(net_base)):
+        return  # dev mode: cache and network are the same directory
+    rel      = os.path.relpath(cache_filepath, cache_base)
+    net_path = os.path.join(net_base, rel)
     try:
-        cache_base = os.path.join(CACHE_DIR, 'templates')
-        net_base   = _network_templates_dir()
-        if os.path.normcase(os.path.abspath(cache_base)) == os.path.normcase(os.path.abspath(net_base)):
-            return  # dev mode: cache and network are the same directory
-        rel      = os.path.relpath(cache_filepath, cache_base)
-        net_path = os.path.join(net_base, rel)
         _write_template_atomic(net_path, data)
-    except Exception as exc:
-        _logger.warning('Ошибка репликации шаблона в сеть: %s', exc)
+    except OSError as exc:
+        _logger.warning('Ошибка записи шаблона в сеть: %s', exc)
+        raise NetworkWriteError('запись шаблона в сеть', exc) from exc
 
 
 def _delete_template_from_network(cache_filepath: str) -> None:
-    """Delete a template from the authoritative network path after removing from cache.
+    """Delete a template from the authoritative network path (before the cache copy).
 
-    Failures are logged and swallowed.
+    :raises NetworkWriteError: the network file exists but could not be removed.
     """
+    cache_base = os.path.join(CACHE_DIR, 'templates')
+    net_base   = _network_templates_dir()
+    if os.path.normcase(os.path.abspath(cache_base)) == os.path.normcase(os.path.abspath(net_base)):
+        return
+    rel      = os.path.relpath(cache_filepath, cache_base)
+    net_path = os.path.join(net_base, rel)
     try:
-        cache_base = os.path.join(CACHE_DIR, 'templates')
-        net_base   = _network_templates_dir()
-        if os.path.normcase(os.path.abspath(cache_base)) == os.path.normcase(os.path.abspath(net_base)):
-            return
-        rel      = os.path.relpath(cache_filepath, cache_base)
-        net_path = os.path.join(net_base, rel)
         if os.path.isfile(net_path):
             os.remove(net_path)
-    except Exception as exc:
+    except OSError as exc:
         _logger.warning('Ошибка удаления шаблона из сети: %s', exc)
+        raise NetworkWriteError('удаление шаблона из сети', exc) from exc
 
 
 def _personal_user_slug(user_key: str) -> str:
@@ -3244,6 +3274,11 @@ def _write_template_atomic(filepath: str, data: dict) -> None:
     Prevents concurrent readers from seeing a partially-written file while
     the preview thumbnail or block data is being updated.
     """
+    _write_json_atomic(filepath, data)
+
+
+def _write_json_atomic(filepath: str, data) -> None:
+    """Atomically write *data* as JSON to *filepath* (temp file in the same folder + rename)."""
     directory = os.path.dirname(filepath)
     os.makedirs(directory, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(dir=directory, suffix='.tmp')
@@ -3586,40 +3621,20 @@ def save_categories(categories: list) -> None:
     """
     payload = {'categories': categories}
     categories_file = get_categories_file()
-    directory = os.path.dirname(categories_file)
-    os.makedirs(directory, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=directory, suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, categories_file)
-    except Exception:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-    _invalidate_categories_cache()
 
-    # Replicate to network so other clients' background sync picks up the change.
-    try:
-        net_cat = _network_categories_file()
-        net_dir = os.path.dirname(net_cat)
-        if os.path.normcase(os.path.abspath(net_dir)) != os.path.normcase(os.path.abspath(os.path.dirname(categories_file))):
-            os.makedirs(net_dir, exist_ok=True)
-            fd2, tmp2 = tempfile.mkstemp(dir=net_dir, suffix='.tmp')
-            try:
-                with os.fdopen(fd2, 'w', encoding='utf-8') as f2:
-                    json.dump(payload, f2, ensure_ascii=False, indent=2)
-                os.replace(tmp2, net_cat)
-            except Exception:
-                try:
-                    os.unlink(tmp2)
-                except OSError:
-                    pass
-                raise
-    except Exception as exc:
-        _logger.warning('Ошибка репликации категорий в сеть: %s', exc)
+    # Сначала сеть: категория, не попавшая в сеть, пропала бы при следующей синхронизации.
+    net_cat = _network_categories_file()
+    same_dir = (os.path.normcase(os.path.abspath(os.path.dirname(net_cat)))
+                == os.path.normcase(os.path.abspath(os.path.dirname(categories_file))))
+    if not same_dir:
+        try:
+            _write_json_atomic(net_cat, payload)
+        except OSError as exc:
+            _logger.warning('Ошибка записи категорий в сеть: %s', exc)
+            raise NetworkWriteError('запись категорий в сеть', exc) from exc
+
+    _write_json_atomic(categories_file, payload)
+    _invalidate_categories_cache()
 
 
 # ============================================================================

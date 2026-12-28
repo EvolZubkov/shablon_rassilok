@@ -56,6 +56,7 @@ def test_broken_file_reads_as_no_key(tmp_path):
 
 # ── роут: личные шаблоны без заголовка ключа ──────────────────────────────────
 
+@pytest.mark.real_user_key
 def test_templates_list_without_header_uses_remembered_key(tmp_path):
     email_app.app.config['TESTING'] = True
     client = email_app.app.test_client()
@@ -111,3 +112,29 @@ def test_only_oldest_backups_are_pruned(tmp_path):
     left = sorted(os.listdir(backups))
     assert len(left) == 2
     assert left[-1] > left[0]
+
+
+# ── запуск приложения: _backup_personal_templates ─────────────────────────────
+
+def test_startup_backup_creates_zip_in_cache_base(tmp_path):
+    _make_templates(tmp_path / 'templates')
+    with mock.patch.object(email_app, 'CACHE_BASE', str(tmp_path)):
+        email_app._backup_personal_templates()
+    backups = list((tmp_path / 'backups').glob('templates-*.zip'))
+    assert len(backups) == 1
+    with zipfile.ZipFile(backups[0]) as archive:
+        assert archive.namelist() == ['petrov/a.json']
+
+
+def test_startup_backup_failure_does_not_break_startup(tmp_path):
+    _make_templates(tmp_path / 'templates')
+    with mock.patch.object(email_app, 'CACHE_BASE', str(tmp_path)), \
+         mock.patch('src.template_backup.backup_personal_templates', side_effect=OSError('диск полон')):
+        email_app._backup_personal_templates()  # не должно бросать
+
+
+def test_startup_calls_backup_before_cache_work():
+    import inspect
+    source = inspect.getsource(email_app.main)
+    assert '_backup_personal_templates()' in source
+

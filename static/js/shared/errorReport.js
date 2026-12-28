@@ -80,7 +80,9 @@
             const area = document.createElement('textarea');
             area.value = text;
             area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-            document.body.appendChild(area);
+            // Пока открыт модальный <dialog>, остальная страница инертна: поле создаём внутри него.
+            const host = document.querySelector('dialog[open]') || document.body;
+            host.appendChild(area);
             area.select();
             let copied = false;
             try { copied = document.execCommand('copy'); } catch (__) { copied = false; }
@@ -195,7 +197,8 @@
             const ok = await copyText(SUPPORT_CONTACT);
             if (ok) global.Toast?.success('Адрес скопирован: найдите его в YuChat');
         });
-        addButton('Написать письмо', () => { openMail(reportText); close(); },
+        // Сначала закрываем диалог, затем открываем почтовый клиент.
+        addButton('Написать письмо', () => { close(); openMail(reportText); },
             'app-dialog__btn--primary');
 
         dlg.append(title, lead, steps, contact, hint, actions);

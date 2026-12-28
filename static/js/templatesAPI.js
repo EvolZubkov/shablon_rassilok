@@ -331,9 +331,14 @@ const TemplatesAPI = {
             });
             
             const data = await response.json();
-            return data.success;
+            if (!data.success) {
+                console.error('Ошибка сохранения категории:', data.error);
+                Toast.error(data.error || 'Не удалось создать категорию');
+            }
+            return Boolean(data.success);
         } catch (error) {
             console.error('Ошибка сохранения категории:', error);
+            Toast.error('Ошибка подключения к серверу');
             return false;
         }
     }

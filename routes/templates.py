@@ -56,6 +56,19 @@ def _get_user_key() -> str:
     return load_last_user_key(_m.CACHE_BASE)
 
 
+def _failure_response(label: str, exc: Exception):
+    """JSON-ответ на исключение маршрута.
+
+    Отказ записи в сетевую папку показывается как есть (403 — нет прав,
+    503 — сеть недоступна), чтобы пользователь не считал правку сохранённой.
+    """
+    if isinstance(exc, _m.NetworkWriteError):
+        current_app.logger.warning('%s: %s', label, exc)
+        return jsonify({'success': False, 'error': exc.user_message}), (403 if exc.denied else 503)
+    current_app.logger.error('%s error: %s', label, exc, exc_info=True)
+    return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+
+
 @bp.route('/api/templates/list', methods=['GET'])
 def templates_list():
     """
@@ -97,8 +110,7 @@ def templates_list():
         return resp
 
     except Exception as e:
-        current_app.logger.error("templates_list error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_list", e)
 
 
 @bp.route('/api/templates/load', methods=['GET'])
@@ -128,8 +140,7 @@ def templates_load():
         return jsonify({'success': True, 'template': template})
 
     except Exception as e:
-        current_app.logger.error("templates_load error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_load", e)
 
 
 @bp.route('/api/templates/save', methods=['POST'])
@@ -180,9 +191,9 @@ def templates_save():
             'blocks': blocks
         }
 
-        _m._write_template_atomic(filepath, template)
         if template_type == 'shared':
-            _m._mirror_template_to_network(filepath, template)
+            _m._mirror_template_to_network(filepath, template)  # сначала сеть
+        _m._write_template_atomic(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
@@ -194,8 +205,7 @@ def templates_save():
         return jsonify({'success': True, 'filename': filename, 'id': template['id']})
 
     except Exception as e:
-        current_app.logger.error("templates_save error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_save", e)
 
 
 @bp.route('/api/templates/update', methods=['PUT'])
@@ -225,9 +235,9 @@ def templates_update():
             template['preview'] = preview
             template['previewVersion'] = data.get('previewVersion')
 
-        _m._write_template_atomic(filepath, template)
         if template_type == 'shared':
-            _m._mirror_template_to_network(filepath, template)
+            _m._mirror_template_to_network(filepath, template)  # сначала сеть
+        _m._write_template_atomic(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
@@ -236,8 +246,7 @@ def templates_update():
         return jsonify({'success': True})
 
     except Exception as e:
-        current_app.logger.error("templates_update error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_update", e)
 
 
 @bp.route('/api/templates/preview', methods=['PATCH'])
@@ -264,9 +273,9 @@ def templates_update_preview():
         template['previewVersion'] = data.get('previewVersion')
         template['updated'] = datetime.now(timezone.utc).isoformat()
 
-        _m._write_template_atomic(filepath, template)
         if template_type == 'shared':
-            _m._mirror_template_to_network(filepath, template)
+            _m._mirror_template_to_network(filepath, template)  # сначала сеть
+        _m._write_template_atomic(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
@@ -274,8 +283,7 @@ def templates_update_preview():
         return jsonify({'success': True})
 
     except Exception as e:
-        current_app.logger.error("templates_update_preview error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_update_preview", e)
 
 
 @bp.route('/api/templates/delete', methods=['DELETE'])
@@ -296,9 +304,9 @@ def templates_delete():
         if filepath is None:
             return jsonify({'success': False, 'error': 'Шаблон не найден'}), 404
 
-        os.remove(filepath)
         if template_type == 'shared':
-            _m._delete_template_from_network(filepath)
+            _m._delete_template_from_network(filepath)  # сначала сеть
+        os.remove(filepath)
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
             _m._bump_network_version()
@@ -307,8 +315,7 @@ def templates_delete():
         return jsonify({'success': True})
 
     except Exception as e:
-        current_app.logger.error("templates_delete error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_delete", e)
 
 
 @bp.route('/api/templates/rename', methods=['PUT'])
@@ -337,9 +344,9 @@ def templates_rename():
 
         template['name'] = new_name
 
-        _m._write_template_atomic(filepath, template)
         if template_type == 'shared':
-            _m._mirror_template_to_network(filepath, template)
+            _m._mirror_template_to_network(filepath, template)  # сначала сеть
+        _m._write_template_atomic(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         if template_type == 'shared':
@@ -348,8 +355,7 @@ def templates_rename():
         return jsonify({'success': True})
 
     except Exception as e:
-        current_app.logger.error("templates_rename error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_rename", e)
 
 
 @bp.route('/api/templates/move', methods=['PUT'])
@@ -377,8 +383,8 @@ def templates_move():
 
         previous_category = template.get('category', '')
         template['category'] = category
+        _m._mirror_template_to_network(filepath, template)  # сначала сеть
         _m._write_template_atomic(filepath, template)
-        _m._mirror_template_to_network(filepath, template)
 
         _m._invalidate_template_cache(template_type)
         _m._bump_network_version()
@@ -388,8 +394,7 @@ def templates_move():
         return jsonify({'success': True})
 
     except Exception as e:
-        current_app.logger.error("templates_move error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_move", e)
 
 
 @bp.route('/api/templates/categories', methods=['GET'])
@@ -404,8 +409,7 @@ def templates_get_categories():
                 categories = [c for c in categories if c in allowed]
         return jsonify({'success': True, 'categories': categories})
     except Exception as e:
-        current_app.logger.error("templates_get_categories error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_get_categories", e)
 
 
 @bp.route('/api/templates/categories', methods=['POST'])
@@ -430,8 +434,7 @@ def templates_add_category():
         return jsonify({'success': True, 'categories': categories})
 
     except Exception as e:
-        current_app.logger.error("templates_add_category error: %s", e, exc_info=True)
-        return jsonify({'success': False, 'error': 'Внутренняя ошибка сервера'}), 500
+        return _failure_response("templates_add_category", e)
 
 
 def _shared_templates():
@@ -467,7 +470,12 @@ def _prune_empty_category(category: str) -> None:
     categories = _m.load_categories()
     if category not in categories or _templates_in_category(category):
         return
-    _m.save_categories([c for c in categories if c != category])
+    try:
+        _m.save_categories([c for c in categories if c != category])
+    except _m.NetworkWriteError as exc:
+        # Шаблон уже удалён или перенесён; пустая категория уберётся при следующем действии.
+        current_app.logger.warning('Категория %s не убрана: %s', category, exc)
+        return
     _m._bump_network_version()
     current_app.logger.info('Категория без шаблонов удалена: %s', category)
 
