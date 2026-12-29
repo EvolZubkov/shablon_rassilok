@@ -12,6 +12,8 @@ const formSource = fs.readFileSync('./static/js/admin/scheduledEditForm.js', 'ut
 
 const batchSource = fs.readFileSync('./static/js/admin/scheduledBatch.js', 'utf8')
 
+const senderNamesSource = fs.readFileSync('./static/js/shared/senderNames.js', 'utf8')
+
 const letter = {
     id: '1', subject: 'Тема письма', to: ['a@rt.ru'], cc: [], bcc: [],
     send_at: '2026-12-01T09:00:00+00:00', has_attachments: false, waiting: true,
@@ -35,7 +37,7 @@ function loadPanel(items, { mailboxes = [], calls = [], campaigns, failing } = {
         }
     }
     window.Toast = { success() {}, error() {}, info() {} }
-    window.eval(`${formSource}\n${batchSource}\n${source}\nwindow.__panel = ScheduledPanel;`)
+    window.eval(`${senderNamesSource}\n${formSource}\n${batchSource}\n${source}\nwindow.__panel = ScheduledPanel;`)
     return window
 }
 

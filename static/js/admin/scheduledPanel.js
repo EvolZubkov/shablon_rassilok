@@ -128,8 +128,10 @@ const ScheduledPanel = (() => {
         options.concat([[OTHER_MAILBOX, 'Другой ящик…']]).forEach(([value, label]) => {
             const option = _element('option', '', label);
             option.value = value;
+            if (value.includes('@')) SenderNames.mark(option, value);
             _select.appendChild(option);
         });
+        SenderNames.refreshSelect(_select);
         if (selected && Array.from(_select.options).some(o => o.value === selected)) {
             _select.value = selected;
         }

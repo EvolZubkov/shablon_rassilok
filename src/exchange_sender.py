@@ -194,6 +194,34 @@ def suggest_recipients(account: 'Account', query: str,
     return suggestions
 
 
+def resolve_display_name(account: 'Account', address: str) -> str:
+    """Отображаемое имя ящика из адресной книги Exchange (EWS ResolveNames).
+
+    Пустая строка, если ящика нет в адресной книге (скрыт, удалён), имя пустое или
+    совпадает с адресом. Один адрес на запрос: сервер при нескольких адресах в одном
+    запросе отвечает только на первый. Записи с другим адресом игнорируются.
+    Ошибки сети и авторизации не подавляются, их обрабатывает вызывающий код.
+    """
+    wanted = str(address or '').strip().lower()
+    if '@' not in wanted:
+        return ''
+    from exchangelib.services import ResolveNames
+    resolutions = ResolveNames(protocol=account.protocol).call(
+        unresolved_entries=[wanted],
+        return_full_contact_data=False,
+        search_scope='ContactsActiveDirectory',
+    )
+    for item in resolutions:
+        mailbox = item[0] if isinstance(item, tuple) else item
+        if isinstance(mailbox, Exception):
+            continue
+        found = (getattr(mailbox, 'email_address', None) or '').strip().lower()
+        name = (getattr(mailbox, 'name', None) or '').strip()
+        if found == wanted and name and name.lower() != wanted:
+            return name
+    return ''
+
+
 def _to_mailboxes(emails: list, account: 'Account' = None) -> list:
     """Конвертирует список строк в список Mailbox.
     Строки без @ разрешаются через EWS ResolveNames (включая личные группы).

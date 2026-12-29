@@ -4231,10 +4231,12 @@ try:
     from credentials_manager import (
         get_credentials_path, save_credentials, load_credentials,
         credentials_exist, validate_credentials_data, validate_smtp_credentials_data,
+        load_sender_addresses, load_sender_names, update_sender_names,
+        mark_sender_names_stale,
     )
     from exchange_sender import (
         connect_exchange, exchange_send_email, exchange_send_meeting,
-        exchange_save_draft, suggest_recipients,
+        exchange_save_draft, suggest_recipients, resolve_display_name,
         parse_datetime, parse_recipients, _wrap_exchange_error,
     )
     from smtp_sender import (

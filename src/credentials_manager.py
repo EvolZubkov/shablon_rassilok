@@ -15,12 +15,63 @@ import json
 import hashlib
 import base64
 import socket
+import threading
 from typing import Optional, Tuple, Dict
 
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 from cryptography.fernet import Fernet, InvalidToken
 
 _logger = logging.getLogger(__name__)
+
+# Один замок на все записи credentials.json: настройки из формы и фоновое обновление
+# названий ящиков не должны затирать друг друга.
+_file_lock = threading.RLock()
+SENDER_NAMES_KEY = 'sender_names'
+MAX_SENDERS = 300
+
+
+def _write_json_atomic(path: str, payload: dict) -> None:
+    """Пишет JSON через временный файл и замену: сбой не оставляет битый файл."""
+    temp = path + '.tmp'
+    try:
+        with open(temp, 'w', encoding='utf-8') as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+        os.replace(temp, path)
+    except OSError:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
+        raise
+
+
+def _read_json_dict(path: str) -> dict:
+    try:
+        with open(path, encoding='utf-8') as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _normalized_addresses(*groups) -> list:
+    """Адреса в нижнем регистре без дублей и пустых значений, порядок сохраняется."""
+    result = []
+    for group in groups:
+        for item in ([group] if isinstance(group, str) else (group or [])):
+            address = str(item or '').strip().lower()
+            if '@' in address and address not in result:
+                result.append(address)
+    return result
+
+
+def _kept_names(existing: dict, from_email: str, senders) -> dict:
+    """Названия только для адресов, которые остались в списке."""
+    names = existing.get(SENDER_NAMES_KEY)
+    if not isinstance(names, dict):
+        return {}
+    allowed = set(_normalized_addresses(from_email, senders))
+    return {a: v for a, v in names.items() if a in allowed}
 
 
 # ─── Путь к файлу ────────────────────────────────────────────────────────────
@@ -132,16 +183,18 @@ def save_credentials(
         imap_enabled, imap_host, imap_port,
         delay_enabled, delay_seconds
     """
+    with _file_lock:
+        _save_credentials_locked(path, server, username, password, from_email,
+                                 default_senders, hostname, auth_type, krb_realm, smtp)
+
+
+def _save_credentials_locked(path, server, username, password, from_email,
+                             default_senders, hostname, auth_type, krb_realm, smtp) -> None:
     is_kerberos = str(auth_type or 'ntlm').lower() == 'kerberos'
+    default_senders = _normalized_addresses(default_senders)[:MAX_SENDERS]
 
     # Читаем существующий файл чтобы сохранить поля которые не обновляются
-    existing = {}
-    if os.path.exists(path):
-        try:
-            with open(path, encoding='utf-8') as f:
-                existing = json.load(f)
-        except Exception:
-            pass
+    existing = _read_json_dict(path)
 
     payload = {
         "server": server.strip(),
@@ -164,7 +217,7 @@ def save_credentials(
         payload['smtp_port']             = int(smtp.get('port') or 587)
         payload['smtp_username']         = smtp_user
         payload['smtp_from_email']       = (smtp.get('from_email') or '').strip()
-        payload['smtp_default_senders']  = smtp.get('default_senders') or []
+        payload['smtp_default_senders']  = _normalized_addresses(smtp.get('default_senders'))[:MAX_SENDERS]
         payload['smtp_imap_enabled']     = bool(smtp.get('imap_enabled'))
         payload['smtp_imap_host']        = (smtp.get('imap_host') or '').strip()
         payload['smtp_imap_port']        = int(smtp.get('imap_port') or 993)
@@ -184,8 +237,10 @@ def save_credentials(
             if k in existing:
                 payload[k] = existing[k]
 
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    kept = _kept_names(existing, from_email, default_senders)
+    if kept:
+        payload[SENDER_NAMES_KEY] = kept
+    _write_json_atomic(path, payload)
 
 
 def load_credentials(path: str, hostname: Optional[str] = None) -> Optional[Dict]:
@@ -246,3 +301,64 @@ def load_credentials(path: str, hostname: Optional[str] = None) -> Optional[Dict
 def credentials_exist(path: str) -> bool:
     """Проверяет наличие файла учётных данных."""
     return os.path.isfile(path)
+
+
+# ─── Названия ящиков отправителя ─────────────────────────────────────────────
+# Хранятся в credentials.json в поле sender_names: {адрес: {name, checked}}.
+# Пароль при этом не читается и не расшифровывается: файл читается как обычный JSON.
+
+
+def load_sender_addresses(path: str) -> list:
+    """Основной и дополнительные ящики из файла: нижний регистр, без дублей."""
+    data = _read_json_dict(path)
+    return _normalized_addresses(data.get('from_email'), data.get('default_senders'))
+
+
+def load_sender_names(path: str) -> dict:
+    """{адрес: {'name': str, 'checked': число}}; битые записи пропускаются."""
+    names = _read_json_dict(path).get(SENDER_NAMES_KEY)
+    if not isinstance(names, dict):
+        return {}
+    result = {}
+    for address, entry in names.items():
+        if (isinstance(entry, dict) and isinstance(entry.get('name'), str)
+                and isinstance(entry.get('checked'), (int, float))):
+            result[str(address).lower()] = {'name': entry['name'], 'checked': entry['checked']}
+    return result
+
+
+def update_sender_names(path: str, results: dict, now: float) -> bool:
+    """Записать названия ({адрес: название или ''}); меняет только поле sender_names.
+
+    Адреса, которых нет в списке ящиков файла, игнорируются. Возвращает False,
+    если файла нет или в нём нечего менять.
+    """
+    with _file_lock:
+        data = _read_json_dict(path)
+        if not data:
+            return False
+        allowed = set(_normalized_addresses(data.get('from_email'), data.get('default_senders')))
+        updates = {str(a).strip().lower(): str(n or '').strip() for a, n in (results or {}).items()}
+        updates = {a: n for a, n in updates.items() if a in allowed}
+        if not updates:
+            return False
+        names = data.get(SENDER_NAMES_KEY)
+        names = dict(names) if isinstance(names, dict) else {}
+        for address, name in updates.items():
+            names[address] = {'name': name, 'checked': now}
+        data[SENDER_NAMES_KEY] = names
+        _write_json_atomic(path, data)
+        return True
+
+
+def mark_sender_names_stale(path: str) -> bool:
+    """Сбросить время проверки всех названий (кнопка «Обновить названия»)."""
+    with _file_lock:
+        data = _read_json_dict(path)
+        names = data.get(SENDER_NAMES_KEY)
+        if not isinstance(names, dict) or not names:
+            return False
+        data[SENDER_NAMES_KEY] = {
+            a: {**v, 'checked': 0} if isinstance(v, dict) else v for a, v in names.items()}
+        _write_json_atomic(path, data)
+        return True

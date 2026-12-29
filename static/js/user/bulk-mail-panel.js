@@ -108,8 +108,11 @@ const BulkMailPanel = (() => {
     all.forEach(email => {
       const opt = document.createElement('option');
       opt.value = opt.textContent = email;
+      // Названия из адресной книги Exchange есть только для канала Exchange.
+      if (channel !== 'smtp') SenderNames.mark(opt, email);
       sel.appendChild(opt);
     });
+    if (channel !== 'smtp') SenderNames.refreshSelect(sel);
   }
 
   function _renderChannelSwitch(status) {

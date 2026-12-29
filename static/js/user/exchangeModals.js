@@ -27,6 +27,8 @@ const ExchangeModals = (() => {
 
     let _credentialsStatus = null; // кеш: { exists, username, server }
     let _appSettingsStatus = null;
+    // Поля «Дополнительные ящики» (Exchange и SMTP): создаются при первом открытии настроек.
+    const _senderFields = { exchange: null, smtp: null };
 
     // ─── Утилиты ─────────────────────────────────────────────────────────────
 
@@ -182,10 +184,10 @@ const ExchangeModals = (() => {
                   <div class="exc-field">
                     <label class="exc-label">
                       Дополнительные ящики
-                      <span class="exc-hint"> (через запятую, необязательно)</span>
+                      <span class="exc-hint"> (необязательно)</span>
                     </label>
-                    <input id="exc-senders" type="text" class="exc-input"
-                           placeholder="sender1@rt.ru, sender2@rt.ru">
+                    <div id="exc-senders-field"></div>
+                    <input id="exc-senders" type="hidden">
                   </div>
                 </div>
 
@@ -223,10 +225,10 @@ const ExchangeModals = (() => {
                   <div class="exc-field">
                     <label class="exc-label">
                       Дополнительные ящики
-                      <span class="exc-hint"> (через запятую, необязательно)</span>
+                      <span class="exc-hint"> (необязательно)</span>
                     </label>
-                    <input id="smtp-senders" type="text" class="exc-input"
-                           placeholder="bulk1@rt.ru, bulk2@rt.ru">
+                    <div id="smtp-senders-field"></div>
+                    <input id="smtp-senders" type="hidden">
                   </div>
 
                   <div class="exc-smtp-section-title">Дополнительно</div>
@@ -745,9 +747,26 @@ const ExchangeModals = (() => {
      * @param {{focusPassword?: boolean}} [options] focusPassword — после ошибки
      *   авторизации сразу ставит курсор в поле пароля.
      */
+    function _mountSenderField(slot, containerId, hiddenId, primaryId, withNames) {
+        const container = _q(containerId);
+        if (!container || (_senderFields[slot] && _senderFields[slot].container === container)) return;
+        const field = SenderListField.mount(container, {
+            hiddenInput: _q(hiddenId), getPrimary: () => _q(primaryId)?.value || '', withNames,
+        });
+        field.container = container;
+        _q(primaryId)?.addEventListener('input', () => field.recheck());
+        _senderFields[slot] = field;
+    }
+
+    function _mountSenderFields() {
+        _mountSenderField('exchange', 'exc-senders-field', 'exc-senders', 'exc-from-email', true);
+        _mountSenderField('smtp', 'smtp-senders-field', 'smtp-senders', 'smtp-from-email', false);
+    }
+
     async function openCredentials(options = {}) {
         _open('exchange-credentials-modal');
         _setActiveSettingsTab('exchange');
+        _mountSenderFields();
 
         const [status, authDetect] = await Promise.all([
             _loadCredentialsStatus(true),
@@ -764,15 +783,14 @@ const ExchangeModals = (() => {
             if (status.username)   _q('exc-username').value   = status.username;
             if (status.from_email) _q('exc-from-email').value = status.from_email;
             else                   _q('exc-from-email').value = '';
-            const senders = status.default_senders || [];
-            _q('exc-senders').value = senders.join(', ');
+            _senderFields.exchange.set(status.default_senders || []);
 
             // SMTP fields
             if (_q('smtp-host')) _q('smtp-host').value = status.smtp_host || '';
             if (_q('smtp-port')) _q('smtp-port').value = String(status.smtp_port || 587);
             if (_q('smtp-username')) _q('smtp-username').value = status.smtp_username || '';
             if (_q('smtp-from-email')) _q('smtp-from-email').value = status.smtp_from_email || '';
-            if (_q('smtp-senders')) _q('smtp-senders').value = (status.smtp_default_senders || []).join(', ');
+            if (_senderFields.smtp) _senderFields.smtp.set(status.smtp_default_senders || []);
             if (_q('smtp-imap-enabled')) {
                 _q('smtp-imap-enabled').checked = !!status.smtp_imap_enabled;
                 ExchangeModals._toggleSmtpImap();
@@ -859,8 +877,8 @@ const ExchangeModals = (() => {
 
     function _isExchangeFormDirty(data) {
         const status = _credentialsStatus || {};
-        const currentSenders = Array.isArray(status.default_senders) ? status.default_senders : [];
-        const nextSenders = Array.isArray(data.defaultSenders) ? data.defaultSenders : [];
+        const currentSenders = SenderListField.normalizeList(status.default_senders);
+        const nextSenders = SenderListField.normalizeList(data.defaultSenders);
 
         if (data.password) return true;
         if ((status.server || '') !== data.server) return true;
@@ -881,8 +899,8 @@ const ExchangeModals = (() => {
         if ((status.smtp_imap_host  || '') !== (data.smtpImapHost  || '')) return true;
         if ((status.smtp_imap_port  || 993) !== (data.smtpImapPort || 993)) return true;
         if ((status.smtp_delay_seconds || 1) !== (data.smtpDelaySeconds || 1)) return true;
-        const curSmtpSenders = Array.isArray(status.smtp_default_senders) ? status.smtp_default_senders : [];
-        const nxtSmtpSenders = Array.isArray(data.smtpDefaultSenders)     ? data.smtpDefaultSenders     : [];
+        const curSmtpSenders = SenderListField.normalizeList(status.smtp_default_senders);
+        const nxtSmtpSenders = SenderListField.normalizeList(data.smtpDefaultSenders);
         if (curSmtpSenders.length !== nxtSmtpSenders.length) return true;
         if (curSmtpSenders.some((v, i) => v !== nxtSmtpSenders[i])) return true;
 
@@ -1201,6 +1219,7 @@ const ExchangeModals = (() => {
                 await _loadCredentialsStatus(true);
                 _q('exc-password').value = '';
                 Toast.success('Настройки сохранены');
+                _senderFields.exchange?.refreshNames();   // сервер определяет названия новых ящиков
                 if (closeOnSuccess) {
                     closeCredentials();
                 }
@@ -1394,6 +1413,9 @@ const ExchangeModals = (() => {
         defaultOpt.textContent = defaultAddress
             ? `— по умолчанию — (${defaultAddress})`
             : '— по умолчанию —';
+        if (defaultAddress.includes('@')) {
+            SenderNames.mark(defaultOpt, defaultAddress, '— по умолчанию — (', ')');
+        }
         sel.appendChild(defaultOpt);
 
         // Additional sender mailboxes
@@ -1402,8 +1424,11 @@ const ExchangeModals = (() => {
             const opt = document.createElement('option');
             opt.value = email;
             opt.textContent = email;
+            SenderNames.mark(opt, email);
             sel.appendChild(opt);
         });
+        // Названия приходят позже и не задерживают открытие формы.
+        SenderNames.refreshSelect(sel);
     }
 
     // ─── Запланированные письма (админ) ──────────────────────────────────────

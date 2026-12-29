@@ -2531,6 +2531,12 @@ dialog.app-dialog::backdrop {
   flex: 1;
 }
 
+/* Список ящиков шире поля «вручную»: подпись «Название — адрес» длиннее адреса */
+.exc-from-row .exc-input--select {
+  flex: 2;
+  min-width: 0;
+}
+
 /* Сетка дата/время встречи */
 .exc-datetime-grid {
   display: grid;
@@ -4492,3 +4498,49 @@ body.admin-mode-page .settings-panel {
 .no-flex-gap #exchange-credentials-modal .exchange-settings-pane.is-active > * + * { margin-top: 4px; }
 .no-flex-gap #exchange-credentials-modal .exc-label > * + *,
 .no-flex-gap #exchange-credentials-modal .exc-footer > * + * { margin-left: 4px; }
+
+/* ── Поле «Дополнительные ящики» (senderListField.js) ──────────────────────
+   Без flex-gap (встроенный Chromium 83): отступы через margin, сетка 4px. */
+.sl-add { display: flex; align-items: center; }
+.sl-add > * + * { margin-left: 8px; }
+.sl-add .sl-input { flex: 1; min-width: 0; }
+.sl-btn {
+  flex: none; height: 36px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border-color, #334155); background: var(--bg-hover, #334155);
+  color: var(--text-primary, #f9fafb); font-size: 12px; font-weight: 600; font-family: inherit;
+}
+.sl-btn:hover:not(:disabled) { border-color: #a78bfa; }
+.sl-btn:disabled { opacity: .4; cursor: default; }
+.sl-btn--ghost { height: 32px; background: transparent; font-weight: 500; color: var(--text-muted, #9ca3af); }
+.sl-btn--danger { border-color: #f87171; color: #f87171; }
+.sl-input--warn { border-color: #fbbf24 !important; box-shadow: 0 0 0 1px #fbbf24; }
+.sl-msg { min-height: 16px; margin-top: 4px; font-size: 12px; line-height: 16px; }
+.sl-msg--ok { color: #34d399; }
+.sl-msg--warn { color: #fbbf24; }
+.sl-toggle {
+  display: block; width: 100%; height: 32px; margin-top: 4px; padding: 0 12px; text-align: left;
+  border: 1px solid var(--border-color, #334155); border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--text-primary, #f9fafb); font-size: 12px; font-family: inherit;
+}
+.sl-toggle:disabled { opacity: .5; cursor: default; }
+.sl-caret { float: right; }
+.sl-toggle--open .sl-caret { transform: rotate(180deg); }
+.sl-panel {
+  margin-top: 4px; padding: 8px; border-radius: 8px;
+  border: 1px solid var(--border-color, #334155); background: var(--bg-primary, #0f172a);
+}
+.sl-panel[hidden] { display: none; }
+.sl-tools { display: flex; align-items: center; margin-bottom: 8px; }
+.sl-tools > * + * { margin-left: 8px; }
+.sl-tools .sl-search { flex: 1; min-width: 0; height: 32px; }
+.sl-list { list-style: none; margin: 0; padding: 0; max-height: 256px; overflow-y: auto; }
+.sl-row { display: flex; align-items: center; min-height: 32px; padding: 0 4px 0 8px; border-radius: 6px; font-size: 12px; }
+.sl-row:hover { background: var(--bg-hover, #1e293b); }
+.sl-row--hit { background: rgba(251, 191, 36, .18); box-shadow: inset 0 0 0 1px #fbbf24; }
+.sl-name { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary, #f9fafb); font-weight: 600; }
+.sl-name + .sl-addr { margin-left: 8px; }
+.sl-addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted, #9ca3af); }
+.sl-remove { flex: none; width: 24px; height: 24px; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted, #9ca3af); cursor: pointer; }
+.sl-remove:hover { color: #f87171; background: rgba(248, 113, 113, .12); }
+.sl-empty { padding: 8px; font-size: 12px; color: var(--text-muted, #9ca3af); }
+.sl-field--over { outline: 2px dashed #a78bfa; outline-offset: 4px; border-radius: 8px; }

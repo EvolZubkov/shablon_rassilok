@@ -26,6 +26,7 @@ from flask import Blueprint, current_app, jsonify, request
 import app as _m  # module reference — gives live access to all app.py globals
 import scheduled_store
 from src.exchange_sender import ExchangeAuthError
+from src import sender_names as sender_names_lib
 
 bp = Blueprint('exchange', __name__)
 
@@ -199,6 +200,11 @@ def api_credentials_save():
                             from_email, default_senders,
                             auth_type=auth_type, krb_realm=krb_realm,
                             smtp=smtp_data)
+        try:
+            _kick_sender_names_refresh(path, sender_names_lib.pending_addresses(
+                _m.load_sender_addresses(path), _m.load_sender_names(path), time.time()))
+        except Exception as e:  # названия не должны ломать сохранение настроек
+            current_app.logger.warning('sender_names: не удалось запустить обновление: %s', e)
         return jsonify({'success': True})
     except Exception as e:
         current_app.logger.error('credentials_save error: %s', e, exc_info=True)
@@ -300,7 +306,8 @@ _suggest_failure: dict = {'until': 0.0, 'status': 0, 'error': ''}
 
 def reset_suggest_account_cache() -> None:
     """Сбрасывает кеш Exchange-подключения и паузу после сбоя (смена данных, тесты)."""
-    global _suggest_account_cache, _suggest_failure
+    global _suggest_account_cache, _suggest_failure, _names_refresher
+    _names_refresher = sender_names_lib.SenderNamesRefresher(None, _store_sender_names)
     with _suggest_lock:
         _suggest_account_cache = {'key': None, 'account': None, 'expires': 0.0}
         _suggest_failure = {'until': 0.0, 'status': 0, 'error': ''}
@@ -410,6 +417,68 @@ def api_recipients_suggest():
             _remember_suggest_failure(status, message)
             return _suggest_error(status, message)
     return jsonify({'success': True, 'suggestions': suggestions})
+
+
+def _store_sender_names(results: dict) -> None:
+    """Записать порцию названий в credentials.json (вызывается из фонового потока)."""
+    _m.update_sender_names(_m.get_credentials_path(), results, time.time())
+
+
+# Один обработчик на процесс: пауза после сбоя и «уже идёт» общие для всех запросов.
+_names_refresher = sender_names_lib.SenderNamesRefresher(None, _store_sender_names)
+
+
+def _kick_sender_names_refresh(path: str, pending: list) -> None:
+    """Запустить определение названий в фоне; сбои только в журнал, запрос не ломают."""
+    if not pending or _names_refresher.running or _names_refresher.in_backoff():
+        return
+    if _suggest_recent_failure():
+        return
+    try:
+        creds = _m.load_credentials(path)
+        if not creds or not creds.get('server'):
+            return
+        account = _suggest_account(creds)
+    except Exception as e:
+        current_app.logger.warning('sender_names: нет подключения к Exchange: %s', e)
+        _names_refresher.report_error(str(e) or type(e).__name__)
+        return
+    _names_refresher.start(pending, lambda address: _m.resolve_display_name(account, address))
+
+
+def _sender_names_response(path: str, refresh: bool):
+    addresses = _m.load_sender_addresses(path)
+    stored = _m.load_sender_names(path)
+    pending = sender_names_lib.pending_addresses(addresses, stored, time.time())
+    if refresh:
+        _kick_sender_names_refresh(path, pending)
+    running = _names_refresher.running
+    return jsonify({
+        'success': True,
+        'names': sender_names_lib.found_names(stored),
+        'running': running,
+        'pending': _names_refresher.remaining if running else len(pending),
+        'error': '' if running else _names_refresher.last_error,
+    })
+
+
+@bp.route('/api/exchange/sender-names', methods=['GET'])
+def api_sender_names():
+    """Названия ящиков из credentials.json мгновенно; устаревшие и новые обновляются в фоне."""
+    path = _m.get_credentials_path()
+    if not _m.credentials_exist(path):
+        return jsonify({'success': True, 'names': {}, 'running': False, 'pending': 0, 'error': ''})
+    return _sender_names_response(path, refresh=True)
+
+
+@bp.route('/api/exchange/sender-names/refresh', methods=['POST'])
+def api_sender_names_refresh():
+    """Кнопка «Обновить названия»: все названия считаются устаревшими и определяются заново."""
+    path = _m.get_credentials_path()
+    if not _m.credentials_exist(path):
+        return jsonify({'success': True, 'names': {}, 'running': False, 'pending': 0, 'error': ''})
+    _m.mark_sender_names_stale(path)
+    return _sender_names_response(path, refresh=True)
 
 
 def _save_scheduled_letter(schedule_id: str, source: dict, from_email: str,
