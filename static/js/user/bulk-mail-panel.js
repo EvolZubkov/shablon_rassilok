@@ -112,6 +112,7 @@ const BulkMailPanel = (() => {
       if (channel !== 'smtp') SenderNames.mark(opt, email);
       sel.appendChild(opt);
     });
+    SenderPicker.enhance(sel);
     if (channel !== 'smtp') SenderNames.refreshSelect(sel);
   }
 

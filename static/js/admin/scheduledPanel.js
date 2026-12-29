@@ -135,6 +135,8 @@ const ScheduledPanel = (() => {
         if (selected && Array.from(_select.options).some(o => o.value === selected)) {
             _select.value = selected;
         }
+        SenderPicker.enhance(_select);
+        SenderPicker.sync(_select);
         _mailbox.style.display = _select.value === OTHER_MAILBOX ? '' : 'none';
     }
 

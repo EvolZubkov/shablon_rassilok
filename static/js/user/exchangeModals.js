@@ -1332,7 +1332,7 @@ const ExchangeModals = (() => {
         ['email-to', 'email-cc', 'email-bcc', 'email-from-custom', 'email-comment-text']
             .forEach((id) => { const el = _q(id); if (el) el.value = ''; });
         const fromSelect = _q('email-from');
-        if (fromSelect) fromSelect.selectedIndex = 0;
+        if (fromSelect) { fromSelect.selectedIndex = 0; SenderPicker.sync(fromSelect); }
 
         const receipt = _q('email-read-receipt');
         if (receipt) receipt.checked = false;
@@ -1427,6 +1427,7 @@ const ExchangeModals = (() => {
             SenderNames.mark(opt, email);
             sel.appendChild(opt);
         });
+        SenderPicker.enhance(sel);   // при десятках ящиков: выбор с поиском вместо длинного списка
         // Названия приходят позже и не задерживают открытие формы.
         SenderNames.refreshSelect(sel);
     }
